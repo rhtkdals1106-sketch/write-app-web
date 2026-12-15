@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>가벼운 필기 노트</title>
+<meta name="claude:search" content="A lightweight handwriting note app for a tablet with a pressure-sensitive stylus, a phone and a PC. Notes live in folders shown like a desktop file explorer with a folder tree, breadcrumb path, list and thumbnail views. Notes open in tabs or side by side, with pens, highlighter, erasers, lasso selection, shape correction, lined or grid paper and a typing mode.">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <div id="tabs" role="tablist" aria-label="열린 노트"></div>
+  <div id="tb" role="toolbar" aria-label="필기 도구" hidden></div>
+  <div id="main"></div>
+</div>
+<div id="layer"></div>
+<script src="js/db.js"></script>
+<script src="js/store.js"></script>
+<script src="js/ink.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/explorer.js"></script>
+<script src="js/pdf.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
