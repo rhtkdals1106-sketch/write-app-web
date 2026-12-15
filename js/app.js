@@ -59,7 +59,7 @@
     const f = d.querySelector('input'); if (f) { f.focus(); f.select(); } else ok.focus();
   });
   N.dlg = {
-    prompt(title, def, okLabel) { const i = el('input', 'field'); i.id = 'dlg-name'; i.value = def || ''; i.setAttribute('aria-label', title); return modal(title, i, okLabel, false, () => i.value.trim() || null); },
+    prompt(title, def, okLabel, allowEmpty) { const i = el('input', 'field'); i.id = 'dlg-name'; i.value = def || ''; i.setAttribute('aria-label', title); return modal(title, i, okLabel, false, () => i.value.trim() || (allowEmpty ? '' : null)); },
     newNote() {
       const box = el('div', 'nform'), i = el('input', 'field', box); i.id = 'dlg-name'; i.value = '새 노트'; i.setAttribute('aria-label', '노트 이름');
       const seg = el('div', 'seg', box); let paged = false;
@@ -129,7 +129,7 @@
       if (!ui.split) { if (ui.panes[0] == null) ui.panes[0] = 'home'; ui.active = 0; }
       if (ui.split && ui.panes[0] === ui.panes[1]) ui.panes[1] = null;
     },
-    async getEd(id) { let e = A.editors.get(id); if (!e) { e = new N.Editor(id); A.editors.set(id, e); e.el._ed = e; await e.load(); } return e; },
+    async getEd(id) { let e = A.editors.get(id); if (!e) { e = new N.Editor(id); A.editors.set(id, e); e.el._ed = e; await e.load(); S.ver.snap(id).catch(() => { }); } return e; },
     ed() { const a = ui.panes[ui.active], b = ui.split ? ui.panes[1 - ui.active] : null; return A.editors.get(a) || (b && A.editors.get(b)) || null; },
     focus(ed) { const i = ui.panes.indexOf(ed.id); if (ui.split && i >= 0 && i !== ui.active) { ui.active = i; A.renderTabs(); A.upd(); } },
     async refresh() {
@@ -170,7 +170,24 @@
       }
       N.menu(at, items);
     },
+    link: id => 'https://rhtkdals1106-sketch.github.io/write-app-web/#n-' + id,
+    async copyLink(id) {
+      const url = A.link(id);
+      try { await navigator.clipboard.writeText(url); N.toast('링크를 복사했습니다. 노션 등에 붙여 넣으면 이 노트가 바로 열립니다.'); }
+      catch (e) { const i = el('input', 'field'); i.value = url; i.readOnly = true; modal('노트 링크', i, '닫기'); }
+    },
+    async versions(id) {
+      await S.ver.snap(id);
+      const v = (await S.ver.list(id)).slice().reverse(), box = el('div', 'fpick'); let pick = null;
+      const f = t => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${p(d.getHours())}:${p(d.getMinutes())}`; };
+      if (!v.length) el('p', '', box, '아직 보관된 버전이 없습니다. 노트를 열 때마다 그때 모습이 하나씩 보관됩니다.');
+      v.forEach((x, i) => { const b = el('button', 'frow', box, `${f(x.t)} · 항목 ${x.cnt}개${i === 0 ? ' (지금)' : ''}`); b.disabled = i === 0; b.onclick = () => { pick = x.t; box.querySelectorAll('.frow').forEach(o => o.classList.toggle('on', o === b)); }; });
+      el('p', '', box, '버전은 이 기기에만 최대 10개 보관됩니다. 되돌려도 지금 모습은 목록에 남습니다.');
+      const t = await modal(`“${S.get(id).name}” 이전 버전`, box, '이 버전으로 되돌리기', false, () => pick);
+      if (t && await S.ver.restore(id, t)) N.toast('선택한 버전으로 되돌렸습니다.');
+    },
     async open(id) {
+      ui.recent = [id, ...(ui.recent || []).filter(x => x !== id)].slice(0, 30);
       if (!ui.tabs.includes(id)) ui.tabs.push(id);
       const o = 1 - ui.active;
       if (ui.split && ui.panes[ui.active] === 'home' && !ui.panes.includes(id)) { ui.panes[o] = id; ui.active = o; return A.refresh(); }

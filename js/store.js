@@ -48,11 +48,25 @@
       if (n.t === 'f' && S.isInside(pid, id)) return false;
       n.name = S.uniqueName(pid, n.name, id); n.p = pid; putNode(n); emit('tree'); return true;
     },
-    remove(id) {
-      const n = nodes.get(id); if (!n) return;
-      for (const c of S.children(id)) S.remove(c.id);
-      n.del = 1; putNode(n); emit('tree');
+    remove(id, dt) {         // 휴지통으로. 함께 지운 것들은 같은 dt 를 가진다
+      const n = nodes.get(id); if (!n) return; dt = dt || Date.now();
+      for (const c of S.children(id)) S.remove(c.id, dt);
+      n.del = 1; n.dt = dt; putNode(n); emit('tree');
     },
+    family(id) { const n = nodes.get(id), out = [n]; const walk = pid => { for (const c of nodes.values()) if (c.p === pid && c.del && !c.gone && c.dt === n.dt) { out.push(c); walk(c.id); } }; walk(id); return out; },
+    trash() { return [...nodes.values()].filter(n => { if (!n.del || n.gone) return false; const p = nodes.get(n.p); return !(p && p.del && !p.gone && p.dt === n.dt); }); },
+    restore(id) {
+      const n = nodes.get(id); if (!n || !n.del) return;
+      const fam = S.family(id), p = nodes.get(n.p);
+      if (n.p !== 'root' && (!p || p.del)) n.p = 'root';
+      for (const x of fam) { delete x.del; delete x.dt; }
+      n.name = S.uniqueName(n.p, n.name, n.id);
+      for (const x of fam) putNode(x); emit('tree');
+    },
+    purge(id) { const n = nodes.get(id); if (!n || !n.del) return; for (const x of S.family(id)) { x.gone = 1; putNode(x); S.ver.drop(x.id); } emit('tree'); },
+    setFav(id, on) { const n = nodes.get(id); if (!n) return; if (on) n.fav = 1; else delete n.fav; putNode(n); emit('tree'); },
+    setTags(id, tags) { const n = nodes.get(id); if (!n) return; tags = [...new Set(tags.map(t => t.trim().replace(/^#/, '')).filter(Boolean))]; if (tags.length) n.tags = tags; else delete n.tags; putNode(n); emit('tree'); },
+    allTags() { const m = new Map(); for (const n of nodes.values()) if (!n.del && n.tags) for (const t of n.tags) m.set(t, (m.get(t) || 0) + 1); return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ko')); },
     touch(id) { const n = nodes.get(id); if (n) putNode(n); },
     saveNode(n) { putNode(n); },
     async pages(noteId) {
@@ -89,7 +103,7 @@
     async getBlob(id) { const r = await N.db.get('blobs', id); return r && r.blob; },
     async search(q) {
       q = q.toLowerCase(); const hit = new Map();
-      for (const n of nodes.values()) if (!n.del && n.name.toLowerCase().includes(q)) hit.set(n.id, { n, why: '' });
+      for (const n of nodes.values()) if (!n.del && (n.name.toLowerCase().includes(q) || (n.tags || []).some(t => t.toLowerCase().includes(q.replace(/^#/, ''))))) hit.set(n.id, { n, why: '' });
       for (const p of await N.db.all('pages')) {
         const n = nodes.get(p.note); if (!n || n.del || p.del || hit.has(n.id) || !n.pages.includes(p.id)) continue;
         const t = (p.items || []).find(i => i.k === 't' && i.text.toLowerCase().includes(q));
@@ -97,6 +111,29 @@
       }
       return [...hit.values()];
     },
+  };
+  // 버전 기록: 노트를 열 때마다(바뀐 게 있으면) 그때 모습을 이 기기에 최대 10개 보관
+  const clone = o => JSON.parse(JSON.stringify(o, (k, v) => k[0] === '_' ? undefined : v));
+  S.ver = {
+    async list(id) { const r = await N.db.get('kv', 'v:' + id); return r ? r.v : []; },
+    async snap(id, force) {
+      const n = nodes.get(id); if (!n || n.t !== 'n') return false;
+      S.flush(); const pages = await S.pages(id), sig = pages.map(p => p.id + ':' + p.m).join(','), v = await S.ver.list(id);
+      if (v.length && v[v.length - 1].sig === sig) return false;
+      if (!force && !pages.some(p => p.items.length)) return false;
+      v.push({ t: Date.now(), sig, cnt: pages.reduce((a, p) => a + p.items.length, 0), pages: clone(pages) });
+      while (v.length > 10) v.shift();
+      await N.db.put('kv', { id: 'v:' + id, v }); return true;
+    },
+    async restore(id, t) {
+      const v = (await S.ver.list(id)).find(x => x.t === t), n = nodes.get(id); if (!v || !n) return false;
+      await S.ver.snap(id, true);                       // 지금 모습도 남겨 두어 되돌리기를 되돌릴 수 있게
+      const now = await S.pages(id), keep = new Set(v.pages.map(p => p.id));
+      for (const p of now) if (!keep.has(p.id)) { p.del = 1; p.items = []; S.savePage(p); }
+      for (const sp of v.pages) { const cur = pageCache.get(sp.id) || {}; const b = cur._b; for (const k of Object.keys(cur)) delete cur[k]; Object.assign(cur, clone(sp)); if (b) cur._b = b; pageCache.set(sp.id, cur); S.savePage(cur); }
+      n.pages = v.pages.map(p => p.id); putNode(n); S.flush(); emit({ remote: new Set([id]) }); emit('tree'); return true;
+    },
+    drop(id) { N.db.del('kv', 'v:' + id); },
   };
   addEventListener('visibilitychange', () => { if (document.hidden) S.flush(); });
   addEventListener('pagehide', () => S.flush());

@@ -182,3 +182,11 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 @media (max-width:720px){#syncb span{display:none}}
 .tx.sticky{width:calc(var(--w)*var(--z)*1px);min-height:calc(var(--w)*var(--z)*.75px);max-width:none;padding:calc(var(--w)*var(--z)*.06px);background:color-mix(in srgb,var(--bg) 38%,#fff);box-shadow:0 2px 6px rgb(0 0 0/.22);border-radius:2px;pointer-events:none}
 .textmode .tx.sticky{pointer-events:auto;box-shadow:0 2px 6px rgb(0 0 0/.22)}
+/* 정리 기능: 최근·즐겨찾기·태그·휴지통 */
+.ic.sm{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;color:var(--mute);margin-left:2px}
+.trow .cnt{margin-left:auto;font-size:11px;color:var(--mute);font-weight:400}
+.star{color:#e0a100;margin-right:3px;font-weight:400}
+.tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:2px}
+.tags i{font-style:normal;font-size:11px;color:var(--mute);background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:0 6px}
+.pb.dgr{color:#c62828}
+.frow:disabled{opacity:.55}
