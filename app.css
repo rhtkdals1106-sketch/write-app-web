@@ -202,3 +202,5 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .sth .grip{padding:0 10px;letter-spacing:2px;opacity:.55;font-size:13px}
 .sth .stx{width:36px;height:28px;font-size:19px;line-height:1;color:#16181c;opacity:.7}
 .sth .stx:hover{opacity:1;background:rgb(0 0 0/.12)}
+.ptl{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);white-space:nowrap}
+.ptl select{height:36px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);padding:0 8px;font:inherit;font-size:14px}

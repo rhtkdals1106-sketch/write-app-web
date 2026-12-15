@@ -5,12 +5,13 @@
   const SIZES = { pen: [1.2, 2, 3, 4.5], fnt: [1.4, 2.4, 3.6, 5], hl: [2, 3, 4.5, 6], text: [18, 24, 34, 48] };
   const DEF = {
     mode: 'write', tool: 'pen', lastPen: 'pen', eraser: 'stroke', finger: false,
-    pens: { pen: { c: '#16181c', s: 2 }, fnt: { c: '#1f5fd6', s: 2.4 }, hl: { c: '#f6c400', s: 3 } }, text: { c: '#16181c', s: 24 },
+    pens: { pen: { c: '#16181c', s: 2 }, fnt: { c: '#1f5fd6', s: 2.4 }, hl: { c: '#f6c400', s: 3 } }, text: { c: '#16181c', s: 20.17 },
     tabs: [], panes: ['home', null], active: 0, split: false, ratio: 0.5, ex: {}, theme: 'auto',
     quick: [{ t: 'pen', c: '#16181c', s: 2 }, { t: 'pen', c: '#d62828', s: 2 }, { t: 'fnt', c: '#1f5fd6', s: 2.4 }, { t: 'hl', c: '#f6c400', s: 4.5 }],
   };
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('sjnote.ui') || '{}'); } catch (e) { }
   const ui = N.ui = { ...DEF, ...saved, pens: { ...DEF.pens, ...(saved.pens || {}) } };
+  { const old = { 18: 11, 24: 14, 34: 20, 48: 28 }[ui.text.s]; if (old) ui.text = { ...ui.text, s: Math.round(old / 0.595 * 100) / 100 }; }   // 예전 4단계 크기를 pt 로 옮김
   let st; N.saveUi = () => { clearTimeout(st); st = setTimeout(() => { try { localStorage.setItem('sjnote.ui', JSON.stringify(ui)); } catch (e) { } }, 300); };
   const layer = () => document.getElementById('layer');
   N.theme = () => { const t = ui.theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }; N.theme();
@@ -266,6 +267,11 @@
         if (d.size) { A.penCfg().s = +d.size; if (ui.tool === 'eraser' || ui.tool === 'lasso') A.setTool(ui.lastPen); N.saveUi(); return A.upd(); }
       });
       q('#tb-color').oninput = e => A.setColor(e.target.value);
+      A.tb.addEventListener('change', async e => {
+        if (e.target.id !== 'pt-sel') return; let v = e.target.value;
+        if (v === 'x') { const t = await N.dlg.prompt('글자 크기 (pt)', String(A.ptNow()), '적용'); v = parseFloat(t); if (!(v >= 4 && v <= 300)) return A.upd(); }
+        A.setPt(+v);
+      });
       const qrm = e => { const b = e.target.closest('[data-quick]'); if (!b) return; e.preventDefault(); const i = +b.dataset.quick; N.menu(b, [{ label: '즐겨 쓰는 펜에서 빼기', danger: true, fn: () => { ui.quick.splice(i, 1); N.saveUi(); A.upd(); } }]); };
       q('#g-quick').addEventListener('contextmenu', qrm);
       let qt; q('#g-quick').addEventListener('pointerdown', e => { clearTimeout(qt); if (e.pointerType !== 'mouse') qt = setTimeout(() => qrm(e), 600); }); ['pointerup', 'pointerleave', 'pointercancel'].forEach(n => q('#g-quick').addEventListener(n, () => clearTimeout(qt)));
@@ -305,6 +311,9 @@
         ]);
       };
     },
+    // 글자 크기는 pt 로 다룬다. 페이지 너비 1000 단위 = A4 너비 595pt
+    ptNow() { return Math.round(ui.text.s * 0.595 * 2) / 2; },
+    setPt(pt) { ui.text.s = Math.round(pt / 0.595 * 100) / 100; const E = A.ed(); if (E) E.setTxSize(ui.text.s); N.saveUi(); A.upd(); },
     setColor(c) {
       const E = A.ed();
       if (ui.mode === 'write' && ui.tool === 'lasso' && E && E.sel) { ui.pens[ui.lastPen].c = c; E.selColor(); }
@@ -320,7 +329,8 @@
       let hit = false; tb.querySelectorAll('[data-color]').forEach(b => { const on = b.dataset.color === cfg.c; hit = hit || on; b.setAttribute('aria-pressed', on); });
       const cu = tb.querySelector('.cust'); cu.classList.toggle('on', !hit); cu.lastChild.style.background = hit ? '' : cfg.c; if (!hit) tb.querySelector('#tb-color').value = cfg.c;
       tb.querySelector('#g-quick').innerHTML = (ui.quick || []).map((p, i) => `<button class="dotb qp" data-quick="${i}" aria-pressed="${!text && ui.tool === p.t && ui.pens[p.t].c === p.c && ui.pens[p.t].s === p.s}" title="즐겨 쓰는 펜 ${i + 1}: ${{ pen: '펜', fnt: '만년필', hl: '형광펜' }[p.t]}" aria-label="즐겨 쓰는 펜 ${i + 1}"><i class="q-${p.t}" style="background:${p.c}"></i></button>`).join('') + `<button class="dotb" id="q-add" title="지금 펜을 즐겨 쓰는 펜에 넣기" aria-label="즐겨 쓰는 펜에 넣기">＋</button>`;
-      tb.querySelector('#g-sizes').innerHTML = SIZES[key].map((s, i) => `<button class="dotb sz" data-size="${s}" aria-pressed="${s === cfg.s}" aria-label="굵기 ${i + 1}단계">${text ? `<b style="font-size:${11 + i * 3}px">가</b>` : `<i style="width:${5 + i * 4}px;height:${5 + i * 4}px"></i>`}</button>`).join('');
+      const PTS = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72], pt = A.ptNow(); if (text && !PTS.includes(pt)) { PTS.push(pt); PTS.sort((a, b) => a - b); }
+      tb.querySelector('#g-sizes').innerHTML = text ? `<label class="ptl">크기 <select id="pt-sel" aria-label="글자 크기(pt)">${PTS.map(v => `<option value="${v}"${v === pt ? ' selected' : ''}>${v}pt</option>`).join('')}<option value="x">직접 입력…</option></select></label>` : SIZES[key].map((s, i) => `<button class="dotb sz" data-size="${s}" aria-pressed="${s === cfg.s}" aria-label="굵기 ${i + 1}단계">${text ? `<b style="font-size:${11 + i * 3}px">가</b>` : `<i style="width:${5 + i * 4}px;height:${5 + i * 4}px"></i>`}</button>`).join('');
       tb.querySelector('#b-undo').disabled = !E.undoS.length; tb.querySelector('#b-redo').disabled = !E.redoS.length;
       tb.querySelector('#b-add').hidden = tb.querySelector('#pageind').hidden = E.board;
       tb.querySelector('#b-z').textContent = Math.round(E.zoom * 100) + '%';

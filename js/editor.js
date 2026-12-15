@@ -160,6 +160,7 @@
           d = el('div', 'tx', pv.tx); pv.txEls.set(it.id, d); d.spellcheck = false;
           d.contentEditable = N.ui.mode === 'text' ? EDITABLE : 'false';
           d.addEventListener('input', () => { const cur = this.item(pv, it.id); if (!cur) return; cur.text = d.innerText.replace(/\n$/, ''); this.measure(d, cur); this.dirty(pv); });
+          d.addEventListener('focus', () => { this.lastTx = { pv, id: it.id }; const cur = this.item(pv, it.id); if (cur && N.app && N.ui.text.s !== cur.fs) { N.ui.text.s = cur.fs; N.app.upd(); } });
           d.addEventListener('blur', () => {
             const cur = this.item(pv, it.id); if (!cur) return;
             if (!cur.text.trim() && !cur.st) { pv.pg.items = pv.pg.items.filter(x => x.id !== it.id); this.dirty(pv); this.syncTexts(pv); } else this.measure(d, cur);
@@ -196,6 +197,12 @@
       }
       const st = h.style; st.setProperty('--x', it.x); st.setProperty('--y', it.y); st.setProperty('--w', it.w); st.setProperty('--bg', it.bg);
     }
+    setTxSize(fs) {         // 마지막으로 고르던 글상자(포스트잇 포함)의 글자 크기 바꾸기
+      const t = this.lastTx; if (!t) return; const i = t.pv.pg.items.findIndex(q => q.id === t.id); if (i < 0) return;
+      const cur = t.pv.pg.items[i]; if (cur.fs === fs) return; const old = { ...cur }; cur.fs = fs;
+      const d = t.pv.txEls.get(t.id); if (d) { this.applyTx(d, cur); this.measure(d, cur); } BB.delete(cur);
+      this.commit(t.pv, { rm: [[i, old]], add: [cur] });
+    }
     item(pv, id) { return pv.pg.items.find(x => x.id === id); }
     measure(d, it) { if (d.offsetWidth) { it.bw = d.offsetWidth / this.z; it.bh = d.offsetHeight / this.z; } }
     newSticky() {           // 보이는 화면 가운데에 포스트잇을 붙이고 바로 입력
@@ -218,7 +225,7 @@
 
     down(e) {
       if (e.target.closest('.tx,.sth,.addpage,.selbar')) { N.app.focus(this); return; }
-      N.app.focus(this);
+      N.app.focus(this); this.lastTx = null;
       if (e.pointerType === 'touch' && !(N.ui.finger && N.ui.mode === 'write')) return this.tDown(e);
       if (e.pointerType === 'mouse' && e.button === 1) return;
       if (this.act) return;
