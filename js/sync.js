@@ -6,6 +6,7 @@
   const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
   let st = { prov: null, tok: {}, seen: {}, last: 0 };
   try { st = { ...st, ...JSON.parse(localStorage.getItem('sjnote.sync') || '{}') }; } catch (e) { }
+  addEventListener('storage', e => { if (e.key === 'sjnote.sync' && !busy) { try { st = { prov: null, tok: {}, seen: {}, last: 0, ...JSON.parse(e.newValue || '{}') }; } catch (x) { } if (N.sync && N.sync.set) N.sync.set(st.prov ? 'idle' : 'off'); } });   // 다른 창에서 연결·동기화한 결과 따라가기
   const save = () => { try { localStorage.setItem('sjnote.sync', JSON.stringify(st)); } catch (e) { } };
   const rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
   const qs = o => Object.entries(o).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
@@ -162,7 +163,8 @@
       if (busy) { again = true; return; }
       if (!navigator.onLine) return Y.set('offline', '인터넷에 연결되면 이어서 맞춥니다.');
       busy = true; Y.set('busy'); S.flush();
-      try { await Y.cycle(P); st.last = Date.now(); save(); Y.set('idle'); if (manual) N.toast('드라이브와 맞췄습니다.'); }
+      const one = fn => navigator.locks ? navigator.locks.request('sjnote-sync', fn) : fn();      // 창이 여러 개여도 한 번에 한 창만 맞춘다
+      try { await one(async () => { try { st = { ...st, ...JSON.parse(localStorage.getItem('sjnote.sync') || '{}') }; } catch (x) { } if (st.prov) await Y.cycle(PROV[st.prov]); }); st.last = Date.now(); save(); Y.set('idle'); if (manual) N.toast('드라이브와 맞췄습니다.'); }
       catch (e) { console.warn(e); if (e instanceof AuthError) Y.set('auth', e.message); else { Y.set('error', e.message); if (manual) N.toast('동기화하지 못했습니다: ' + e.message); } }
       busy = false; if (again) { again = false; Y.run(); }
     },

@@ -158,6 +158,7 @@
       const note = n.t === 'n';
       N.menu(at, [
         { label: '열기', fn: () => this.openItem(id) },
+        ...(n.t === 'n' ? [{ label: '새 창으로 열기', fn: () => N.app.newWin(id) }] : []),
         { label: n.fav ? '즐겨찾기 해제' : '즐겨찾기에 추가', fn: () => S.setFav(id, !n.fav) },
         { label: '태그 편집', fn: async () => { const v = await N.dlg.prompt('태그 (쉼표로 구분)', (n.tags || []).join(', '), '저장', true); if (v != null) S.setTags(id, v.split(',')); } },
         ...(note ? [{ label: '이전 버전', fn: () => N.app.versions(id) }, { label: '링크 복사', fn: () => N.app.copyLink(id) }] : []),

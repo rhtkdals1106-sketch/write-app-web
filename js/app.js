@@ -12,7 +12,11 @@
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('sjnote.ui') || '{}'); } catch (e) { }
   const ui = N.ui = { ...DEF, ...saved, pens: { ...DEF.pens, ...(saved.pens || {}) } };
   { const old = { 18: 11, 24: 14, 34: 20, 48: 28 }[ui.text.s]; if (old) ui.text = { ...ui.text, s: Math.round(old / 0.595 * 100) / 100 }; }   // 예전 4단계 크기를 pt 로 옮김
-  let st; N.saveUi = () => { clearTimeout(st); st = setTimeout(() => { try { localStorage.setItem('sjnote.ui', JSON.stringify(ui)); } catch (e) { } }, 300); };
+  // 덧창(새 창으로 연 노트 창): 주소 끝이 #wn-<노트id>. 열린 탭 목록은 창마다 따로 두고, 저장은 첫 창 것만 남긴다
+  N.win = /^#wn-/.test(location.hash);
+  if (N.win) Object.assign(ui, { tabs: [], panes: ['home', null], split: false, active: 0 });
+  const KEEP = ['tabs', 'panes', 'split', 'active', 'ratio'];
+  let st; N.saveUi = () => { clearTimeout(st); st = setTimeout(() => { try { let o = ui; if (N.win) { const cur = JSON.parse(localStorage.getItem('sjnote.ui') || '{}'); o = { ...ui }; for (const k of KEEP) if (k in cur) o[k] = cur[k]; else delete o[k]; } localStorage.setItem('sjnote.ui', JSON.stringify(o)); } catch (e) { } }, 300); };
   const layer = () => document.getElementById('layer');
   N.theme = () => { const t = ui.theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }; N.theme();
   const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -102,6 +106,7 @@
       A.dragDivider(); A.buildToolbar();
       A.ex = new N.Explorer();
       ui.tabs = ui.tabs.filter(id => S.get(id) && !S.get(id).del);
+      for (const id of [...ui.tabs]) if (!await A.hold(id)) ui.tabs = ui.tabs.filter(t => t !== id);       // 다른 창이 이미 연 노트는 뺀다
       S.on(w => {
         if (w === 'sync') return A.renderTabs();
         if (w && w.remote) {
@@ -131,8 +136,8 @@
       document.addEventListener('contextmenu', e => { if (!e.target.closest('input,.tx')) e.preventDefault(); });
       await A.refresh();
       await N.sync.init();
-      const dl = /^#n-(\w+)$/.exec(location.hash); if (dl && S.get(dl[1]) && !S.get(dl[1]).del) await A.open(dl[1]);   // 노트별 고정 링크
-      addEventListener('hashchange', () => { const m = /^#n-(\w+)$/.exec(location.hash); if (m && S.get(m[1]) && !S.get(m[1]).del) A.open(m[1]); });
+      const dl = /^#w?n-(\w+)$/.exec(location.hash); if (dl && S.get(dl[1]) && !S.get(dl[1]).del) await A.open(dl[1]);   // 노트별 고정 링크
+      addEventListener('hashchange', () => { const m = /^#w?n-(\w+)$/.exec(location.hash); if (m && S.get(m[1]) && !S.get(m[1]).del) A.open(m[1]); });
       if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
       if (!N.db.persistent) N.toast('이 브라우저에서는 저장소를 쓸 수 없어 노트가 저장되지 않습니다.');
     },
@@ -199,7 +204,22 @@
       const t = await modal(`“${S.get(id).name}” 이전 버전`, box, '이 버전으로 되돌리기', false, () => pick);
       if (t && await S.ver.restore(id, t)) N.toast('선택한 버전으로 되돌렸습니다.');
     },
+    // 같은 노트는 한 창에서만: 창이 닫히면 저절로 풀리는 잠금을 노트마다 잡는다
+    held: new Map(),
+    hold(id) {
+      if (A.held.has(id) || !navigator.locks) return Promise.resolve(true);
+      return new Promise(res => navigator.locks.request('sjnote-note-' + id, { ifAvailable: true }, l => { if (!l) return res(false); return new Promise(r => { A.held.set(id, r); res(true); }); }).catch(() => res(true)));
+    },
+    unhold(id) { const r = A.held.get(id); if (r) { A.held.delete(id); r(); } },
+    async newWin(id) {
+      const n = S.get(id); if (!n || n.t !== 'n') return;
+      if (ui.tabs.includes(id)) await A.close(id); else if (!await A.hold(id)) return N.toast('이 노트는 이미 다른 창에서 열려 있습니다.');
+      S.flush(); A.unhold(id);
+      const url = location.origin + location.pathname + '#wn-' + id;
+      if (N.native && N.native.newWindow) N.native.newWindow(url); else if (!window.open(url, '_blank', 'popup,width=1100,height=800')) N.toast('브라우저가 새 창을 막았습니다. 팝업 허용 후 다시 눌러 주세요.');
+    },
     async open(id) {
+      if (!await A.hold(id)) return N.toast('이 노트는 다른 창에서 열려 있습니다. 그 창에서 닫으면 여기서 열 수 있습니다.');
       ui.recent = [id, ...(ui.recent || []).filter(x => x !== id)].slice(0, 30);
       if (!ui.tabs.includes(id)) ui.tabs.push(id);
       const o = 1 - ui.active;
@@ -213,6 +233,7 @@
     },
     close(id, silent) {
       const e = A.editors.get(id); if (e) { S.flush(); if (!silent) e.thumb(); A.editors.delete(id); }
+      A.unhold(id);
       const idx = ui.tabs.indexOf(id); ui.tabs = ui.tabs.filter(t => t !== id);
       ui.panes = ui.panes.map((p, i) => p !== id ? p : ui.split ? (ui.panes[1 - i] === 'home' ? null : 'home') : (ui.tabs[Math.min(idx, ui.tabs.length - 1)] || 'home'));
       return A.refresh();
@@ -298,6 +319,7 @@
         N.menu(e.currentTarget, [
           ...(N.penDiag ? [{ head: '펜 신호: ' + N.penDiag }] : []),
           { label: '손가락으로 쓰기', checked: ui.finger, fn: () => { ui.finger = !ui.finger; N.saveUi(); N.toast(ui.finger ? '손가락으로도 씁니다. 화면 이동은 두 손가락으로 하세요.' : '펜으로만 씁니다. 손가락은 화면 이동·확대에 씁니다.'); } },
+          { label: '새 창으로 열기', disabled: !E, fn: () => A.newWin(E.id) },
           { label: '쪽 미리보기 보기', checked: ui.strip !== false, disabled: !(E.node && E.node.pdf), fn: () => { ui.strip = ui.strip === false; N.saveUi(); A.editors.forEach(x => { x.buildStrip(); x.layout(); }); } },
           { label: '이미지 넣기', fn: () => A.pickFile('image/*', f => E.insertImage(f)) },
           { label: 'PDF를 이 위에 올리기', fn: () => A.pickFile('application/pdf', f => N.pdf.toBoard(E, f)) },

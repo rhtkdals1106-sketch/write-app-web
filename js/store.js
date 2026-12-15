@@ -6,12 +6,16 @@
   const pending = new Map();         // 저장 대기 페이지
   const subs = new Set();
   let timer = 0;
+  // 같은 기기의 다른 창(앱 창·브라우저 탭)과 바뀐 것을 주고받는 통로
+  let bc = null; try { bc = new BroadcastChannel('sjnote'); } catch (e) { }
+  const tell = m => { try { if (bc) bc.postMessage(m); } catch (e) { } };
+  const after = (pr, m) => Promise.resolve(pr).then(() => tell(m), () => { });
   const emit = what => subs.forEach(f => { try { f(what); } catch (e) { console.error(e); } });
   // 아직 드라이브에 못 올린 것들의 목록(기기에 보관)
   let dset; try { dset = new Set(JSON.parse(localStorage.getItem('sjnote.dirty') || '[]')); } catch (e) { dset = new Set(); }
   let dt = 0; const dsave = () => { clearTimeout(dt); dt = setTimeout(() => { try { localStorage.setItem('sjnote.dirty', JSON.stringify([...dset])); } catch (e) { } }, 300); };
-  const dirty = { addMany(ks) { for (const k of ks) dset.add(k); dsave(); emit('dirty'); }, add(k) { if (!dset.has(k)) { dset.add(k); dsave(); } emit('dirty'); }, delete(k) { if (dset.delete(k)) dsave(); }, has: k => dset.has(k), list: () => [...dset], get size() { return dset.size; } };
-  const putNode = n => { n.m = Date.now(); nodes.set(n.id, n); N.db.put('nodes', n); dirty.add('n:' + n.id); };
+  const dirty = { addMany(ks) { for (const k of ks) dset.add(k); dsave(); tell({ d: [...ks] }); emit('dirty'); }, add(k) { if (!dset.has(k)) { dset.add(k); dsave(); tell({ d: [k] }); } emit('dirty'); }, delete(k) { if (dset.delete(k)) { dsave(); tell({ dx: [k] }); } }, has: k => dset.has(k), list: () => [...dset], get size() { return dset.size; } };
+  const putNode = n => { n.m = Date.now(); nodes.set(n.id, n); after(N.db.put('nodes', n), { n: [n.id] }); dirty.add('n:' + n.id); };
 
   const S = N.store = {
     uid, nodes, dirty, pageCache, W: 1000, H: 1414,
@@ -92,14 +96,16 @@
     flush() {
       clearTimeout(timer);
       const notes = new Set();
-      for (const p of pending.values()) { N.db.put('pages', p); notes.add(p.note); }
+      const ps = [], ids = [];
+      for (const p of pending.values()) { ps.push(N.db.put('pages', p)); ids.push(p.id); notes.add(p.note); }
       pending.clear();
-      for (const id of notes) { const n = nodes.get(id); if (n) { n.m = Date.now(); N.db.put('nodes', n); } }
+      for (const id of notes) { const n = nodes.get(id); if (n) { n.m = Date.now(); ps.push(N.db.put('nodes', n)); } }
+      if (ids.length) after(Promise.all(ps), { p: ids, n: [...notes] });
       if (notes.size) emit('saved');
     },
     async pageGet(id) { let p = pageCache.get(id); if (!p) { p = await N.db.get('pages', id); if (p) pageCache.set(id, p); } return p; },
-    setNode(n) { nodes.set(n.id, n); N.db.put('nodes', n); },          // 동기화로 받은 것(올릴 목록에 넣지 않음)
-    setPage(p) { const c = pageCache.get(p.id); if (c && c !== p) { for (const k of Object.keys(c)) delete c[k]; Object.assign(c, p); p = c; } else pageCache.set(p.id, p); N.db.put('pages', p); return p; },
+    setNode(n) { nodes.set(n.id, n); after(N.db.put('nodes', n), { n: [n.id] }); },          // 동기화로 받은 것(올릴 목록에 넣지 않음)
+    setPage(p) { const c = pageCache.get(p.id); if (c && c !== p) { for (const k of Object.keys(c)) delete c[k]; Object.assign(c, p); p = c; } else pageCache.set(p.id, p); after(N.db.put('pages', p), { p: [p.id] }); return p; },
     async putBlob(blob, type, id) { id = id || uid(); await N.db.put('blobs', { id, blob, type: type || blob.type }); S.dirty.add('b:' + id); return id; },
     async getBlob(id) { const r = await N.db.get('blobs', id); return r && r.blob; },
     async search(q) {
@@ -135,6 +141,20 @@
       n.pages = v.pages.map(p => p.id); putNode(n); S.flush(); emit({ remote: new Set([id]) }); emit('tree'); return true;
     },
     drop(id) { N.db.del('kv', 'v:' + id); },
+  };
+  // 다른 창에서 바뀐 것을 받아 이 창의 기억을 고친다(같은 객체를 고쳐 써서 열린 편집기도 따라오게)
+  const swap = (cur, nu) => { for (const k of Object.keys(cur)) delete cur[k]; return Object.assign(cur, nu); };
+  if (bc) bc.onmessage = async ev => {
+    const m = ev.data || {};
+    try {
+      if (m.d) { for (const k of m.d) dset.add(k); emit('dirty'); }
+      if (m.dx) for (const k of m.dx) dset.delete(k);
+      if (m.n) { for (const id of m.n) { const nu = await N.db.get('nodes', id); if (!nu) continue; const cur = nodes.get(id); if (cur) swap(cur, nu); else nodes.set(id, nu); } }
+      const touched = new Set();
+      if (m.p) for (const id of m.p) { const cur = pageCache.get(id); if (!cur || pending.has(id)) continue; const nu = await N.db.get('pages', id); if (nu) { swap(cur, nu); touched.add(cur.note); } }
+      if (m.n) emit('tree');
+      if (touched.size) emit({ remote: touched });
+    } catch (e) { console.warn(e); }
   };
   addEventListener('visibilitychange', () => { if (document.hidden) S.flush(); });
   addEventListener('pagehide', () => S.flush());
