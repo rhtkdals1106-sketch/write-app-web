@@ -1,7 +1,7 @@
 // PDF: 필요할 때만 pdf.js 를 불러와 표시. 문서로 열기, 화이트보드에 올리기, PDF 내보내기
 (() => {
   const S = N.store, I = N.ink;
-  let libP = null; const docs = new Map(), cache = new Map(); let chain = Promise.resolve();
+  let libP = null; const docs = new Map(), cache = new Map();
   const lib = () => libP || (libP = new Promise((res, rej) => {
     const s = document.createElement('script'); s.src = 'vendor/pdf.min.js';
     s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js'; res(window.pdfjsLib); };
@@ -10,28 +10,66 @@
   }));
   const doc = id => { if (!docs.has(id)) docs.set(id, (async () => { const L = await lib(), b = await S.getBlob(id); if (!b) throw new Error('PDF 원본이 이 기기에 없습니다.'); return L.getDocument({ data: await b.arrayBuffer(), cMapUrl: 'vendor/cmaps/', cMapPacked: true }).promise; })().catch(e => { docs.delete(id); throw e; })); return docs.get(id); };
   const key = bg => bg.blob + ':' + bg.n;
-  function trim() { if (cache.size <= 10) return; const old = [...cache.entries()].sort((a, b) => a[1].t - b[1].t); while (cache.size > 10) cache.delete(old.shift()[0]); }
-  const P = N.pdf = {
-    // 캐시에 있으면 바로 돌려주고, 없거나 해상도가 모자라면 뒤에서 그린 뒤 cb 호출
-    get(bg, pxW, cb) {
-      pxW = Math.min(3000, Math.max(200, Math.round(pxW))); const k = key(bg), e = cache.get(k);
-      if (e) e.t = performance.now();
-      if ((!e || (e.w < pxW * 0.8 && !e.busy)) && !(e && e.failed)) {
-        const ent = e || { w: 0, cv: null }; ent.busy = true; ent.t = performance.now(); cache.set(k, ent);
-        P.load(bg, pxW).then(() => cb && cb(), err => { ent.failed = true; ent.busy = false; console.warn(err); N.toast(err.message || 'PDF를 표시하지 못했습니다.'); });
+  // 쪽 그림 보관: lo = 빨리 보여 줄 낮은 해상도(기기에도 저장), hi = 선명한 것(최근 6쪽만)
+  const LO = 560, now = () => performance.now();
+  const jobs = new Map(); let running = false, warned = 0;
+  function trim() {
+    const es = [...cache.values()].sort((a, b) => b.t - a.t); let hi = 0, lo = 0;
+    for (const e of es) { if (e.hi && ++hi > 6) { e.hi = null; e.w = 0; } if (e.lo && ++lo > 80) e.lo = null; }
+  }
+  const ent = k => { let e = cache.get(k); if (!e) { e = { lo: null, hi: null, w: 0, t: now() }; cache.set(k, e); } return e; };
+  async function draw(bg, pxW) {
+    const d = await doc(bg.blob), pg = await d.getPage(bg.n), v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: pxW / v0.width });
+    const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; return cv;
+  }
+  // 단계 1: 보이는 쪽의 빠른 그림, 2: 보이는 쪽의 선명한 그림, 3: 앞뒤 쪽 미리 그리기
+  function want(bg, stage, pxW, cb) {
+    const k = key(bg) + '|' + stage; let j = jobs.get(k);
+    if (!j) { j = { bg, stage, pxW, cbs: [], t: 0 }; jobs.set(k, j); }
+    j.pxW = Math.max(j.pxW, pxW); j.t = now(); if (cb) { if (j.cbs.length > 3) j.cbs.shift(); j.cbs.push(cb); }
+    pump();
+  }
+  async function pump() {
+    if (running) return; running = true;
+    try {
+      while (jobs.size) {
+        let best = null, bk = null;
+        for (const [k, j] of jobs) if (!best || j.stage < best.stage || (j.stage === best.stage && j.t > best.t)) { best = j; bk = k; }
+        jobs.delete(bk);
+        if (best.stage === 2 && now() - best.t > 4000) continue;        // 이미 지나간 쪽의 선명한 그림은 건너뜀
+        try { await work(best); best.cbs.forEach(f => { try { f(); } catch (e) { } }); }
+        catch (e) { if (best.stage !== 3) { ent(key(best.bg)).failed = true; console.warn(e); if (now() - warned > 5000) { warned = now(); N.toast(e.message || 'PDF를 표시하지 못했습니다.'); } } }
+        await new Promise(r => setTimeout(r, 0));                         // 필기 입력이 끼어들 틈
       }
-      return e && e.cv;
+    } finally { running = false; }
+  }
+  async function work(j) {
+    const k = key(j.bg), e = ent(k);
+    if (j.stage === 2) { if (e.hi && e.w >= j.pxW * 0.8) return; const cv = await draw(j.bg, j.pxW); e.hi = cv; e.w = cv.width; e.t = now(); trim(); return; }
+    if (!e.lo && !e.hi) {
+      let bm = null;
+      try { const rec = await N.db.get('kv', 'pp:' + k); if (rec && rec.v) bm = await createImageBitmap(rec.v); } catch (err) { }
+      if (!bm) { bm = await draw(j.bg, LO); bm.toBlob(b => { if (b) N.db.put('kv', { id: 'pp:' + k, v: b }); }, 'image/jpeg', 0.8); }
+      e.lo = bm; if (j.stage === 1) e.t = now(); trim();
+    }
+    if (j.stage === 1) for (const n of [j.bg.n + 1, j.bg.n - 1, j.bg.n + 2]) { if (n < 1) continue; const nb = { blob: j.bg.blob, n }, ne = cache.get(key(nb)); if (!(ne && (ne.lo || ne.hi || ne.failed))) want(nb, 3, LO); }
+  }
+  const P = N.pdf = {
+    // 그려 둔 것이 있으면 바로 돌려주고(낮은 해상도라도), 모자라면 뒤에서 그린 뒤 cb 호출
+    get(bg, pxW, cb) {
+      pxW = Math.min(2400, Math.max(200, Math.round(pxW))); const e = cache.get(key(bg));
+      if (e) { e.t = now(); if (e.failed) return null; }
+      if (!e || !(e.lo || e.hi)) want(bg, 1, LO, cb);
+      if (pxW > LO * 1.25 && !(e && e.hi && e.w >= pxW * 0.8)) want(bg, 2, pxW, cb);
+      return e ? (e.hi || e.lo) : null;
     },
-    load(bg, pxW) {
-      pxW = Math.min(3000, Math.max(200, Math.round(pxW))); const k = key(bg);
-      const job = chain.then(async () => {
-        const e = cache.get(k); if (e && e.cv && e.w >= pxW * 0.8) { e.busy = false; return e.cv; }
-        const d = await doc(bg.blob), pg = await d.getPage(bg.n), v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: pxW / v0.width });
-        const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
-        await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-        cache.set(k, { cv, w: cv.width, t: performance.now(), busy: false }); trim(); return cv;
-      });
-      chain = job.catch(() => { }); return job;
+    // 내보내기·미리보기용: 지정한 해상도로 그려서 돌려줌
+    async load(bg, pxW) {
+      pxW = Math.min(2400, Math.max(200, Math.round(pxW))); const e = ent(key(bg));
+      if (e.hi && e.w >= pxW * 0.8) return e.hi;
+      if (pxW <= LO * 1.25) { if (!e.lo) await work({ bg, stage: 3, pxW: LO }); return e.lo || e.hi; }
+      const cv = await draw(bg, pxW); e.hi = cv; e.w = cv.width; e.t = now(); trim(); return cv;
     },
     async sizes(blobId) { const d = await doc(blobId), out = []; for (let i = 1; i <= d.numPages; i++) { const v = (await d.getPage(i)).getViewport({ scale: 1 }); out.push([v.width, v.height]); } return out; },
     // PDF 를 문서형 노트로 가져오기: 원본은 그대로 두고 쪽마다 배경으로만 참조
