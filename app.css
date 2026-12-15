@@ -190,12 +190,9 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .tags i{font-style:normal;font-size:11px;color:var(--mute);background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:0 6px}
 .pb.dgr{color:#c62828}
 .frow:disabled{opacity:.55}
-/* 보드 기능: 미니맵·즐겨 쓰는 펜 */
-.minimap{position:absolute;right:14px;bottom:14px;width:180px;height:130px;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 14px rgb(0 0 0/.18);background:#fff;touch-action:none;cursor:pointer;z-index:3}
-.minimap[hidden]{display:none}
+/* 보드 기능: 즐겨 쓰는 펜 */
 .dotb.qp i{width:8px;height:20px;border-radius:3px 3px 1px 1px;display:block}
 .dotb.qp i.q-fnt{clip-path:polygon(0 0,100% 0,100% 60%,50% 100%,0 60%)}
 .dotb.qp i.q-hl{width:13px;height:16px;border-radius:2px;opacity:.75}
 #q-add{color:var(--mute);font-size:15px}
-@media (max-width:700px){.minimap{width:120px;height:87px}}
 .dotb.qp i{border:1px solid color-mix(in srgb,var(--ink) 35%,transparent)}

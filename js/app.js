@@ -6,7 +6,7 @@
   const DEF = {
     mode: 'write', tool: 'pen', lastPen: 'pen', eraser: 'stroke', finger: false,
     pens: { pen: { c: '#16181c', s: 2 }, fnt: { c: '#1f5fd6', s: 2.4 }, hl: { c: '#f6c400', s: 3 } }, text: { c: '#16181c', s: 24 },
-    tabs: [], panes: ['home', null], active: 0, split: false, ratio: 0.5, ex: {}, minimap: true, theme: 'auto',
+    tabs: [], panes: ['home', null], active: 0, split: false, ratio: 0.5, ex: {}, theme: 'auto',
     quick: [{ t: 'pen', c: '#16181c', s: 2 }, { t: 'pen', c: '#d62828', s: 2 }, { t: 'fnt', c: '#1f5fd6', s: 2.4 }, { t: 'hl', c: '#f6c400', s: 4.5 }],
   };
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('sjnote.ui') || '{}'); } catch (e) { }
@@ -290,8 +290,8 @@
       q('#b-more').onclick = e => {
         const E = ed(); if (!E) return; const i = E.curIdx();
         N.menu(e.currentTarget, [
+          ...(N.penDiag ? [{ head: '펜 신호: ' + N.penDiag }] : []),
           { label: '손가락으로 쓰기', checked: ui.finger, fn: () => { ui.finger = !ui.finger; N.saveUi(); N.toast(ui.finger ? '손가락으로도 씁니다. 화면 이동은 두 손가락으로 하세요.' : '펜으로만 씁니다. 손가락은 화면 이동·확대에 씁니다.'); } },
-          { label: '미니맵 보기', checked: ui.minimap !== false, disabled: !E.board, fn: () => { ui.minimap = ui.minimap === false; N.saveUi(); A.editors.forEach(x => x.mmPaint()); } },
           { label: '이미지 넣기', fn: () => A.pickFile('image/*', f => E.insertImage(f)) },
           { label: 'PDF를 이 위에 올리기', fn: () => A.pickFile('application/pdf', f => N.pdf.toBoard(E, f)) },
           { label: '붙여넣기', disabled: !(N.clip && N.clip.length), fn: () => E.paste() },
