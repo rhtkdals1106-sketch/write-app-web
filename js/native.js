@@ -19,7 +19,8 @@
     app: true,
     _cb(id, ok, v) { const w = wait.get(id); if (!w) return; wait.delete(id); ok ? w[0](v) : w[1](new Error(v)); },
     recognize: strokes => call('recognize', JSON.stringify(lines(strokes))),
-    googleToken: interactive => call('googleToken', !!interactive).then(t => t || null),
+    // 토큰은 2분간만 기억해 두고 다시 묻는다(만료는 기기의 구글 서비스가 알아서 갱신)
+    async googleToken(interactive) { const c = N.native._tok; if (c && !interactive && c.at > Date.now() - 120000) return c.t; const t = (await call('googleToken', !!interactive)) || null; N.native._tok = t ? { t, at: Date.now() } : null; return t; },
     async saveFile(blob, name) {
       const buf = new Uint8Array(await blob.arrayBuffer()), id = ++seq, STEP = 300000;
       B.saveBegin(id, name, blob.type || 'application/octet-stream');
