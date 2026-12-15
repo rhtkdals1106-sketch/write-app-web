@@ -113,7 +113,7 @@
       this.place(pv, pv.cv);
       const c = this.xf(pv, pv.ctx), ox = pg.ox || 0, oy = pg.oy || 0, a = R[0] - ox, b = R[1] - oy, c2 = R[2] - ox, d = R[3] - oy;
       I.paper(c, pg, a, b, c2, d);
-      if (pg.bg && N.pdf.get) { const bm = N.pdf.get(pg.bg, Math.round(pg.w * pv.k), () => this.rq(pv)); if (bm) c.drawImage(bm, 0, 0, pg.w, pg.h); }
+      if (pg.bg && N.pdf.get) { const v = this.view(pv, 0), inView = v[2] > v[0] && v[3] > v[1]; const bm = N.pdf.get(pg.bg, inView ? Math.round(pg.w * pv.k) : 400, () => this.rq(pv)); if (bm) c.drawImage(bm, 0, 0, pg.w, pg.h); }
       for (const it of pg.items) {
         if (pv.skip && pv.skip.has(it.id)) continue;
         if (it.k === 't') continue;

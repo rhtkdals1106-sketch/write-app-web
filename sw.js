@@ -8,6 +8,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   e.respondWith((async () => {
     const c = await caches.open(C), key = u.pathname.endsWith('/') ? './' : e.request;
+    if (u.pathname.includes('/vendor/')) { const hit = await c.match(key); if (hit) return hit; }      // 바뀌지 않는 큰 파일은 보관본 먼저
     try { const r = await fetch(e.request, { cache: 'no-cache' }); if (r.ok) c.put(key, r.clone()); return r; }
     catch (err) { const hit = await c.match(key, { ignoreSearch: true }); if (hit) return hit; throw err; }
   })());

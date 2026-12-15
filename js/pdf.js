@@ -18,15 +18,20 @@
     for (const e of es) { if (e.hi && ++hi > 6) { e.hi = null; e.w = 0; } if (e.lo && ++lo > 80) e.lo = null; }
   }
   const ent = k => { let e = cache.get(k); if (!e) { e = { lo: null, hi: null, w: 0, t: now() }; cache.set(k, e); } return e; };
-  async function draw(bg, pxW) {
+  let curHi = null;        // 지금 그리는 선명한 그림(빠른 그림 요청이 오면 멈추고 양보)
+  async function draw(bg, pxW, hi) {
     const d = await doc(bg.blob), pg = await d.getPage(bg.n), v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: pxW / v0.width });
     const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
-    await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; return cv;
+    const task = pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }); if (hi) curHi = task;
+    try { await task.promise; } finally { if (curHi === task) curHi = null; }
+    return cv;
   }
   // 단계 1: 보이는 쪽의 빠른 그림, 2: 보이는 쪽의 선명한 그림, 3: 앞뒤 쪽 미리 그리기
   function want(bg, stage, pxW, cb) {
     const k = key(bg) + '|' + stage; let j = jobs.get(k);
     if (!j) { j = { bg, stage, pxW, cbs: [], t: 0 }; jobs.set(k, j); }
+    if (!j.t0) j.t0 = now(); if (stage === 1 && curHi) { try { curHi.cancel(); } catch (e) { } }
+    if (stage === 2) { const hs = [...jobs].filter(x => x[1].stage === 2); if (hs.length > 3) { hs.sort((a, b) => a[1].t - b[1].t); if (hs[0][0] !== k) jobs.delete(hs[0][0]); } }   // 선명한 그림은 최근 요청 3쪽까지만
     j.pxW = Math.max(j.pxW, pxW); j.t = now(); if (cb) { if (j.cbs.length > 3) j.cbs.shift(); j.cbs.push(cb); }
     pump();
   }
@@ -36,24 +41,26 @@
       while (jobs.size) {
         let best = null, bk = null;
         for (const [k, j] of jobs) if (!best || j.stage < best.stage || (j.stage === best.stage && j.t > best.t)) { best = j; bk = k; }
+        if (best.stage === 2) {
+          const wait = 250 - (now() - best.t0); if (wait > 0) { await new Promise(r => setTimeout(r, wait)); continue; }   // 넘기는 중에는 선명한 그림을 미룸
+        }
         jobs.delete(bk);
-        if (best.stage === 2 && now() - best.t > 4000) continue;        // 이미 지나간 쪽의 선명한 그림은 건너뜀
         try { await work(best); best.cbs.forEach(f => { try { f(); } catch (e) { } }); }
-        catch (e) { if (best.stage !== 3) { ent(key(best.bg)).failed = true; console.warn(e); if (now() - warned > 5000) { warned = now(); N.toast(e.message || 'PDF를 표시하지 못했습니다.'); } } }
+        catch (e) { if (e && e.name === 'RenderingCancelledException') { best.t0 = now(); jobs.set(bk, best); } else if (best.stage !== 3) { ent(key(best.bg)).failed = true; console.warn(e); if (now() - warned > 5000) { warned = now(); N.toast(e.message || 'PDF를 표시하지 못했습니다.'); } } }
         await new Promise(r => setTimeout(r, 0));                         // 필기 입력이 끼어들 틈
       }
     } finally { running = false; }
   }
   async function work(j) {
     const k = key(j.bg), e = ent(k);
-    if (j.stage === 2) { if (e.hi && e.w >= j.pxW * 0.8) return; const cv = await draw(j.bg, j.pxW); e.hi = cv; e.w = cv.width; e.t = now(); trim(); return; }
+    if (j.stage === 2) { if (e.hi && e.w >= j.pxW * 0.8) return; const cv = await draw(j.bg, j.pxW, true); e.hi = cv; e.w = cv.width; e.t = now(); trim(); return; }
     if (!e.lo && !e.hi) {
       let bm = null;
       try { const rec = await N.db.get('kv', 'pp:' + k); if (rec && rec.v) bm = await createImageBitmap(rec.v); } catch (err) { }
       if (!bm) { bm = await draw(j.bg, LO); bm.toBlob(b => { if (b) N.db.put('kv', { id: 'pp:' + k, v: b }); }, 'image/jpeg', 0.8); }
       e.lo = bm; if (j.stage === 1) e.t = now(); trim();
     }
-    if (j.stage === 1) for (const n of [j.bg.n + 1, j.bg.n - 1, j.bg.n + 2]) { if (n < 1) continue; const nb = { blob: j.bg.blob, n }, ne = cache.get(key(nb)); if (!(ne && (ne.lo || ne.hi || ne.failed))) want(nb, 3, LO); }
+    if (j.stage === 1) for (const n of [j.bg.n + 1, j.bg.n + 2, j.bg.n - 1, j.bg.n + 3, j.bg.n + 4]) { if (n < 1) continue; const nb = { blob: j.bg.blob, n }, ne = cache.get(key(nb)); if (!(ne && (ne.lo || ne.hi || ne.failed))) want(nb, 3, LO); }
   }
   const P = N.pdf = {
     // 그려 둔 것이 있으면 바로 돌려주고(낮은 해상도라도), 모자라면 뒤에서 그린 뒤 cb 호출
@@ -71,12 +78,17 @@
       if (pxW <= LO * 1.25) { if (!e.lo) await work({ bg, stage: 3, pxW: LO }); return e.lo || e.hi; }
       const cv = await draw(bg, pxW); e.hi = cv; e.w = cv.width; e.t = now(); trim(); return cv;
     },
-    async sizes(blobId) { const d = await doc(blobId), out = []; for (let i = 1; i <= d.numPages; i++) { const v = (await d.getPage(i)).getViewport({ scale: 1 }); out.push([v.width, v.height]); } return out; },
+    async sizes(blobId) { const d = await doc(blobId); return Promise.all(Array.from({ length: d.numPages }, (_, i) => d.getPage(i + 1).then(p => { const v = p.getViewport({ scale: 1 }); return [v.width, v.height]; }))); },
+    async store(file) {      // 기기에 저장하면서 동시에 해석 시작
+      const id = S.uid(), buf = await file.arrayBuffer();
+      docs.set(id, lib().then(L => L.getDocument({ data: buf, cMapUrl: 'vendor/cmaps/', cMapPacked: true }).promise).catch(e => { docs.delete(id); throw e; }));
+      const saved = S.putBlob(file, 'application/pdf', id); await Promise.all([docs.get(id), saved]); return id;
+    },
     // PDF 를 문서형 노트로 가져오기: 원본은 그대로 두고 쪽마다 배경으로만 참조
     async import(file, folder) {
       N.toast('PDF를 여는 중입니다…');
       try {
-        const id = await S.putBlob(file, 'application/pdf'), sz = await P.sizes(id);
+        const id = await P.store(file), sz = await P.sizes(id);
         const pages = sz.map(([w, h], i) => ({ ...S.blankPage(null, 'blank', 1000, Math.round(1000 * h / w)), bg: { blob: id, n: i + 1 } }));
         const n = await S.newNote(folder, file.name.replace(/\.pdf$/i, ''), { pages, pdf: id, paper: 'line' });
         N.app.open(n.id);
@@ -86,7 +98,7 @@
     async toBoard(ed, file) {
       N.toast('PDF를 올리는 중입니다…');
       try {
-        const id = await S.putBlob(file, 'application/pdf'), sz = await P.sizes(id), pv = ed.cur(), c = ed.center(pv);
+        const id = await P.store(file), sz = await P.sizes(id), pv = ed.cur(), c = ed.center(pv);
         const W = 640; let y = c[1] - 200; const add = [];
         for (let i = 0; i < sz.length; i++) { const h = Math.round(W * sz[i][1] / sz[i][0]); add.push({ k: 'i', id: S.uid(), x: Math.round(c[0] - W / 2), y, w: W, h, blob: id, pn: i + 1 }); y += h + 30; }
         pv.pg.items.unshift(...add); ed.commit(pv, { rm: [], add, at: add.map((_, i) => i) }); ed.grow(pv, I.union(add));

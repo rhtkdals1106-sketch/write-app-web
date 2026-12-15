@@ -39,6 +39,7 @@ window.N = window.N || {};
     get persistent() { return !useMem; },
     get: (s, id) => tx(s, 'readonly', o => o ? o.get(id) : null).then(v => useMem ? mem[s].get(id) : v),
     put: (s, v) => tx(s, 'readwrite', o => { if (o) return o.put(v); mem[s].set(v.id, v); }),
+    putMany: (s, list) => tx(s, 'readwrite', o => { for (const v of list) { if (o) o.put(v); else mem[s].set(v.id, v); } }),
     del: (s, id) => tx(s, 'readwrite', o => { if (o) return o.delete(id); mem[s].delete(id); }),
     all: s => tx(s, 'readonly', o => o ? o.getAll() : null).then(v => useMem ? [...mem[s].values()] : v),
     keys: s => tx(s, 'readonly', o => o ? o.getAllKeys() : null).then(v => useMem ? [...mem[s].keys()] : v),

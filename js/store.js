@@ -10,7 +10,7 @@
   // 아직 드라이브에 못 올린 것들의 목록(기기에 보관)
   let dset; try { dset = new Set(JSON.parse(localStorage.getItem('sjnote.dirty') || '[]')); } catch (e) { dset = new Set(); }
   let dt = 0; const dsave = () => { clearTimeout(dt); dt = setTimeout(() => { try { localStorage.setItem('sjnote.dirty', JSON.stringify([...dset])); } catch (e) { } }, 300); };
-  const dirty = { add(k) { if (!dset.has(k)) { dset.add(k); dsave(); } emit('dirty'); }, delete(k) { if (dset.delete(k)) dsave(); }, has: k => dset.has(k), list: () => [...dset], get size() { return dset.size; } };
+  const dirty = { addMany(ks) { for (const k of ks) dset.add(k); dsave(); emit('dirty'); }, add(k) { if (!dset.has(k)) { dset.add(k); dsave(); } emit('dirty'); }, delete(k) { if (dset.delete(k)) dsave(); }, has: k => dset.has(k), list: () => [...dset], get size() { return dset.size; } };
   const putNode = n => { n.m = Date.now(); nodes.set(n.id, n); N.db.put('nodes', n); dirty.add('n:' + n.id); };
 
   const S = N.store = {
@@ -38,7 +38,8 @@
       const board = !opt.paged && !opt.pages;
       const n = { id: uid(), t: 'n', p: pid, name: S.uniqueName(pid, name || '새 노트'), c: Date.now(), pages: [], paper: opt.paper || (board ? 'dot' : 'line'), ...(board ? { board: 1 } : {}) };
       const pages = opt.pages || [board ? S.boardPage(n.id, n.paper) : S.blankPage(n.id, n.paper)];
-      for (const p of pages) { p.note = n.id; n.pages.push(p.id); pageCache.set(p.id, p); await N.db.put('pages', p); S.dirty.add('p:' + p.id); }
+      for (const p of pages) { p.note = n.id; n.pages.push(p.id); pageCache.set(p.id, p); }
+      await N.db.putMany('pages', pages); S.dirty.addMany(pages.map(p => 'p:' + p.id));
       if (opt.pdf) n.pdf = opt.pdf;
       putNode(n); emit('tree'); return n;
     },
@@ -99,7 +100,7 @@
     async pageGet(id) { let p = pageCache.get(id); if (!p) { p = await N.db.get('pages', id); if (p) pageCache.set(id, p); } return p; },
     setNode(n) { nodes.set(n.id, n); N.db.put('nodes', n); },          // 동기화로 받은 것(올릴 목록에 넣지 않음)
     setPage(p) { const c = pageCache.get(p.id); if (c && c !== p) { for (const k of Object.keys(c)) delete c[k]; Object.assign(c, p); p = c; } else pageCache.set(p.id, p); N.db.put('pages', p); return p; },
-    async putBlob(blob, type) { const id = uid(); await N.db.put('blobs', { id, blob, type: type || blob.type }); S.dirty.add('b:' + id); return id; },
+    async putBlob(blob, type, id) { id = id || uid(); await N.db.put('blobs', { id, blob, type: type || blob.type }); S.dirty.add('b:' + id); return id; },
     async getBlob(id) { const r = await N.db.get('blobs', id); return r && r.blob; },
     async search(q) {
       q = q.toLowerCase(); const hit = new Map();

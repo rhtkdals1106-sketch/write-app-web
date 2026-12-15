@@ -56,7 +56,11 @@
         if (S.get(this.selId).del) return;
         if (e.key === 'Delete') this.del(this.selId); else if (e.key === 'F2') this.rename(this.selId); else if (e.key === 'Enter') this.openItem(this.selId);
       });
-      S.on(async w => { if (this.results && w === 'tree') this.results = await S.search(this.q); this.render(); });
+      S.on(async w => {          // 필기할 때마다 오는 알림(dirty·sync)에는 다시 그리지 않고, 나머지도 한 번으로 모아 그림
+        if (w === 'dirty' || w === 'sync') return;
+        if (this.results && w === 'tree') this.results = await S.search(this.q);
+        if (!this.rr) this.rr = requestAnimationFrame(() => { this.rr = 0; this.render(); });
+      });
       this.render();
     }
     get cur() { return this.st.cur; }
