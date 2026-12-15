@@ -24,6 +24,7 @@
     redo: svg('<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/>'),
     paper: svg('<path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M9 16h6"/>'),
     plus: svg('<path d="M12 5v14M5 12h14"/>'),
+    sticky: svg('<path d="M4 4h16v10l-6 6H4z"/><path d="M20 14h-6v6"/>'),
     more: svg('<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'),
     split: svg('<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M12 4.5v15"/>'),
     home: svg('<path d="M3 6.5A1.5 1.5 0 014.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0121 8.7v9.8a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 18.5z"/>'),
@@ -221,7 +222,7 @@
           <label class="dotb cust" title="다른 색 고르기"><input type="color" id="tb-color" aria-label="다른 색"><i></i></label></div>
         <div class="grp" id="g-sizes"></div>
         <div class="grp"><button class="tbtn" id="b-undo" title="실행취소" aria-label="실행취소">${IC.undo}</button><button class="tbtn" id="b-redo" title="다시실행" aria-label="다시실행">${IC.redo}</button></div>
-        <div class="grp"><button class="tbtn" id="b-paper" title="속지 바꾸기">${IC.paper}<span>속지</span></button><button class="tbtn" id="b-add" title="지금 페이지 뒤에 새 페이지">${IC.plus}<span>페이지</span></button><span id="pageind" class="ind"></span></div>
+        <div class="grp"><button class="tbtn" id="b-paper" title="속지 바꾸기">${IC.paper}<span>속지</span></button><button class="tbtn" id="b-add" title="지금 페이지 뒤에 새 페이지">${IC.plus}<span>페이지</span></button><button class="tbtn" id="b-sticky" title="포스트잇 붙이기">${IC.sticky}<span>포스트잇</span></button><span id="pageind" class="ind"></span></div>
         <div class="grp"><button class="tbtn" id="b-zo" aria-label="축소">−</button><button class="tbtn ind" id="b-z" title="화면 너비에 맞춤">100%</button><button class="tbtn" id="b-zi" aria-label="확대">+</button></div>
         <button class="tbtn" id="b-more" title="더 보기" aria-label="더 보기">${IC.more}</button>`;
       const q = s => A.tb.querySelector(s), ed = () => A.ed();
@@ -234,6 +235,7 @@
       });
       q('#tb-color').oninput = e => A.setColor(e.target.value);
       q('#b-undo').onclick = () => ed() && ed().undo(); q('#b-redo').onclick = () => ed() && ed().redo();
+      q('#b-sticky').onclick = () => ed() && ed().newSticky();
       q('#b-add').onclick = () => ed() && ed().addPage(ed().curIdx() + 1);
       q('#b-zo').onclick = () => ed() && ed().setZoom(ed().zoom / 1.25); q('#b-zi').onclick = () => ed() && ed().setZoom(ed().zoom * 1.25);
       q('#b-z').onclick = () => ed() && ed().setZoom(1);

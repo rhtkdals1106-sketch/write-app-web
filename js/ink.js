@@ -64,6 +64,7 @@
         return [a - m, b - m, c + m, d + m];
       }
       if (it.k === 'i') return [it.x, it.y, it.x + it.w, it.y + it.h];
+      if (it.st) return [it.x, it.y, it.x + it.w, it.y + Math.max(it.bh || 0, it.w * 0.75)];
       const lines = (it.text || '').split('\n');
       const w = it.bw || Math.max(40, ...lines.map(l => l.length * it.fs * 0.8)), h = it.bh || lines.length * it.fs * 1.4;
       return [it.x, it.y, it.x + w, it.y + h];
@@ -121,7 +122,7 @@
     xform(it, ox, oy, f, dx, dy) {
       const X = x => r2(ox + (x - ox) * f + dx), Y = y => r2(oy + (y - oy) * f + dy), n = { ...it };
       if (it.k === 's') { n.pts = it.pts.slice(); for (let i = 0; i < n.pts.length; i += 3) { n.pts[i] = X(it.pts[i]); n.pts[i + 1] = Y(it.pts[i + 1]); } n.s = r2(it.s * f); }
-      else { n.x = X(it.x); n.y = Y(it.y); if (it.k === 'i') { n.w = r2(it.w * f); n.h = r2(it.h * f); } else { n.fs = r2(it.fs * f); if (it.bw) { n.bw = it.bw * f; n.bh = it.bh * f; } } }
+      else { n.x = X(it.x); n.y = Y(it.y); if (it.k === 'i') { n.w = r2(it.w * f); n.h = r2(it.h * f); } else { n.fs = r2(it.fs * f); if (it.bw) { n.bw = it.bw * f; n.bh = it.bh * f; } if (it.st) n.w = r2(it.w * f); } }
       return n;
     },
     // ---- 도형 보정 ----
@@ -177,6 +178,11 @@
       return out;
     },
     text(c, it, pw) {
+      if (it.st) {       // 포스트잇
+        const b = I.bbox(it), pad = it.w * 0.06; c.save(); c.fillStyle = '#fff'; c.fillRect(b[0], b[1], it.w, b[3] - b[1]); c.globalAlpha = 0.38; c.fillStyle = it.bg; c.fillRect(b[0], b[1], it.w, b[3] - b[1]); c.restore();
+        c.fillStyle = it.c; c.font = `${it.fs}px system-ui, "Noto Sans KR", sans-serif`; c.textBaseline = 'top';
+        I.wrap(c, it.text, it.w - pad * 2).forEach((l, i) => c.fillText(l, it.x + pad, it.y + pad + i * it.fs * 1.4 + it.fs * 0.2)); return;
+      }
       c.fillStyle = it.c; c.font = `${it.fs}px system-ui, "Noto Sans KR", sans-serif`; c.textBaseline = 'top';
       I.wrap(c, it.text, pw - it.x - 10).forEach((l, i) => c.fillText(l, it.x, it.y + i * it.fs * 1.4 + it.fs * 0.2));
     },

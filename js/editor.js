@@ -140,7 +140,7 @@
       for (const pv of this.pv) for (const d of pv.txEls.values()) d.contentEditable = text ? EDITABLE : 'false';
       if (text) this.clearSel();
     }
-    applyTx(d, it) { d.style.setProperty('--x', it.x); d.style.setProperty('--y', it.y); d.style.setProperty('--fs', it.fs); d.style.color = it.c; }
+    applyTx(d, it) { d.classList.toggle('sticky', !!it.st); if (it.st) { d.style.setProperty('--w', it.w); d.style.setProperty('--bg', it.bg); } d.style.setProperty('--x', it.x); d.style.setProperty('--y', it.y); d.style.setProperty('--fs', it.fs); d.style.color = it.c; }
     syncTexts(pv) {
       const seen = new Set();
       for (const it of pv.pg.items) {
@@ -152,7 +152,7 @@
           d.addEventListener('input', () => { const cur = this.item(pv, it.id); if (!cur) return; cur.text = d.innerText.replace(/\n$/, ''); this.measure(d, cur); this.dirty(pv); });
           d.addEventListener('blur', () => {
             const cur = this.item(pv, it.id); if (!cur) return;
-            if (!cur.text.trim()) { pv.pg.items = pv.pg.items.filter(x => x.id !== it.id); this.dirty(pv); this.syncTexts(pv); } else this.measure(d, cur);
+            if (!cur.text.trim() && !cur.st) { pv.pg.items = pv.pg.items.filter(x => x.id !== it.id); this.dirty(pv); this.syncTexts(pv); } else this.measure(d, cur);
           });
         }
         if (document.activeElement !== d && d.innerText !== it.text) d.textContent = it.text;
@@ -162,6 +162,12 @@
     }
     item(pv, id) { return pv.pg.items.find(x => x.id === id); }
     measure(d, it) { if (d.offsetWidth) { it.bw = d.offsetWidth / this.z; it.bh = d.offsetHeight / this.z; } }
+    newSticky() {           // 보이는 화면 가운데에 포스트잇을 붙이고 바로 입력
+      const pv = this.cur(); if (!pv) return; const c = this.center(pv), w = 240;
+      const it = { k: 't', st: 1, id: S.uid(), x: r2(c[0] - w / 2), y: r2(c[1] - w / 2), w, fs: 22, c: '#16181c', bg: N.ui.stickyBg || '#f6c400', text: '' };
+      pv.pg.items.push(it); this.commit(pv, { rm: [], add: [it] }); N.app.setMode('text'); this.syncTexts(pv);
+      const d = pv.txEls.get(it.id); setTimeout(() => d.focus(), 0);
+    }
     newText(pv, x, y) {
       const it = { k: 't', id: S.uid(), x: r2(x), y: r2(y - N.ui.text.s * 0.7), fs: N.ui.text.s, c: N.ui.text.c, text: '' };
       pv.pg.items.push(it); this.syncTexts(pv);
@@ -343,7 +349,7 @@
       s.pv.pg.items = items.map(it => s.ids.has(it.id) ? add[rm.findIndex(r => r[1] === it)] : it).filter(Boolean);
       return { rm, add, at };
     }
-    selColor() { const c = (N.ui.pens[N.ui.lastPen] || N.ui.pens.pen).c, pv = this.sel.pv; this.commit(pv, this.replaceSel(it => it.k === 'i' ? { ...it } : { ...it, c })); this.render(pv); }
+    selColor() { const c = (N.ui.pens[N.ui.lastPen] || N.ui.pens.pen).c, pv = this.sel.pv; this.commit(pv, this.replaceSel(it => it.k === 'i' ? { ...it } : it.st ? { ...it, bg: c } : { ...it, c })); if (this.selItems().some(i => i.st)) { N.ui.stickyBg = c; N.saveUi(); } this.render(pv); }
     selCopy() { N.clip = JSON.parse(JSON.stringify(this.selItems())); N.toast('복사했습니다. 붙여넣을 페이지에서 ⋯ 메뉴의 붙여넣기를 누르세요.'); }
     selDelete() {
       const s = this.sel; if (!s) return; const pv = s.pv, rm = [];

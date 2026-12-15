@@ -180,3 +180,5 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 @keyframes pulse{to{opacity:.3}}
 @media (prefers-reduced-motion:reduce){#syncb.st-busy svg{animation:none}}
 @media (max-width:720px){#syncb span{display:none}}
+.tx.sticky{width:calc(var(--w)*var(--z)*1px);min-height:calc(var(--w)*var(--z)*.75px);max-width:none;padding:calc(var(--w)*var(--z)*.06px);background:color-mix(in srgb,var(--bg) 38%,#fff);box-shadow:0 2px 6px rgb(0 0 0/.22);border-radius:2px;pointer-events:none}
+.textmode .tx.sticky{pointer-events:auto;box-shadow:0 2px 6px rgb(0 0 0/.22)}
