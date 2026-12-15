@@ -131,6 +131,8 @@
       await A.refresh();
       await N.sync.init();
       const dl = /^#n-(\w+)$/.exec(location.hash); if (dl && S.get(dl[1]) && !S.get(dl[1]).del) await A.open(dl[1]);   // 노트별 고정 링크
+      addEventListener('hashchange', () => { const m = /^#n-(\w+)$/.exec(location.hash); if (m && S.get(m[1]) && !S.get(m[1]).del) A.open(m[1]); });
+      if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
       if (!N.db.persistent) N.toast('이 브라우저에서는 저장소를 쓸 수 없어 노트가 저장되지 않습니다.');
     },
     fix() {

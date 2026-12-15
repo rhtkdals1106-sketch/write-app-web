@@ -25,11 +25,12 @@
   const google = {
     label: 'Google Drive', ready: () => !!CFG.google,
     connect(silent) {
+      if (N.native && N.native.googleToken) return N.native.googleToken(true).then(t => { if (!t) return N.toast('구글 계정에 연결하지 못했습니다.'); st.prov = 'google'; save(); Y.begin(); }, e => N.toast('구글 계정에 연결하지 못했습니다: ' + e.message));
       const state = 'g' + rnd(); sessionStorage.setItem('sjnote.oauth', state);
       location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + qs({ client_id: CFG.google, redirect_uri: REDIRECT, response_type: 'token', scope: 'https://www.googleapis.com/auth/drive.file', state, include_granted_scopes: 'true', ...(silent ? { prompt: 'none' } : {}) }));
     },
     async token() {
-      if (N.native && N.native.googleToken) { const t = await N.native.googleToken(); if (!t) throw new AuthError('구글 로그인이 필요합니다.'); return t; }
+      if (N.native && N.native.googleToken) { let t = null; try { t = await N.native.googleToken(false); } catch (e) { } if (!t) throw new AuthError('구글 로그인이 필요합니다.'); return t; }
       const t = st.tok.g; if (!t || t.exp < Date.now() + 60000) throw new AuthError('구글 연결을 갱신해야 합니다.'); return t.t;
     },
     async folder(tok) {
@@ -144,11 +145,14 @@
           else if (h.get('error') && !(want[0] === 'g' && /required/.test(h.get('error')))) N.toast('연결하지 못했습니다: ' + (h.get('error_description') || h.get('error')).replace(/\+/g, ' '));
         } catch (e) { N.toast('연결하지 못했습니다: ' + e.message); }
       }
-      if (!st.prov || !PROV[st.prov]) return Y.set('off');
-      Y.set('idle'); Y.run();
-      timer = setInterval(() => { if (!document.hidden && navigator.onLine) Y.run(); }, 30000);
       addEventListener('online', () => Y.run()); addEventListener('visibilitychange', () => { if (!document.hidden) Y.run(); });
       S.on(w => { if (w === 'dirty' && st.prov) { clearTimeout(soon); soon = setTimeout(() => Y.run(), 4000); } });
+      Y.begin();
+    },
+    begin() {
+      clearInterval(timer); if (!st.prov || !PROV[st.prov]) return Y.set('off');
+      Y.set('idle'); Y.run();
+      timer = setInterval(() => { if (!document.hidden && navigator.onLine) Y.run(); }, 30000);
     },
     connect(name) { const p = PROV[name]; if (!p.ready()) { N.toast(p.label + ' 연결 설정이 아직 준비되지 않았습니다.'); return; } S.flush(); p.connect(); },
     disconnect() { st = { prov: null, tok: {}, seen: {}, last: 0 }; save(); clearInterval(timer); Y.set('off'); },
