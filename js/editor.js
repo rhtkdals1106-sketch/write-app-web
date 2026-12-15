@@ -37,7 +37,10 @@
       sc.addEventListener('pointerup', e => this.up(e));
       sc.addEventListener('pointercancel', e => this.up(e, true));
       sc.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.setZoom(this.zoom * Math.exp(-e.deltaY * 0.0025), e.clientX, e.clientY); } }, { passive: false });
-      sc.addEventListener('scroll', () => { this.onScroll(); N.app && N.app.updPage(this); }, { passive: true });
+      sc.addEventListener('scroll', () => { this.onScroll(); this.mmView(); N.app && N.app.updPage(this); }, { passive: true });
+      this.mm = el('canvas', 'minimap', this.el); this.mm.width = 180; this.mm.height = 130; this.mm.title = '미니맵: 누르면 그 위치로 이동';
+      const go = e => { e.preventDefault(); e.stopPropagation(); this.mmGo(e); };
+      this.mm.addEventListener('pointerdown', e => { this.mm.setPointerCapture(e.pointerId); go(e); }); this.mm.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') go(e); });
       sc.addEventListener('contextmenu', e => { if (!e.target.closest('.tx')) e.preventDefault(); });
       this.setMode();
     }
@@ -66,6 +69,7 @@
       if (this.laid && Math.abs(oz - this.z) > 1e-6) { this.sc.scrollLeft = ax * this.z; this.sc.scrollTop = ay * this.z; }
       this.laid = true;
       clearTimeout(this.rt); this.rt = setTimeout(() => { for (const pv of this.pv) if (pv.vis) this.render(pv); }, 140);
+      this.mmDraw();
     }
     home() {               // 화이트보드: 쓴 내용이 있으면 그 왼쪽 위, 없으면 기준점으로 이동
       const pv = this.pv[0], pg = pv.pg; this.homed = true;
@@ -82,6 +86,42 @@
       const x = this.sc.scrollLeft, y = this.sc.scrollTop; this.layout(); this.sc.scrollLeft = x + gx * this.z; this.sc.scrollTop = y + gy * this.z;
       S.savePage(pg); this.render(pv);
     }
+    // ---------- 미니맵(화이트보드) ----------
+    mmDraw() { clearTimeout(this.mt); this.mt = setTimeout(() => this.mmPaint(), 250); }
+    mmView() { if (this.mmB && !this.mraf) this.mraf = requestAnimationFrame(() => { this.mraf = 0; this.mmPaint(true); }); }
+    mmPaint(viewOnly) {
+      const on = this.board && N.ui.minimap !== false && this.pv.length; this.mm.hidden = !on; if (!on || !this.sc.clientWidth) return;
+      const pv = this.pv[0], pg = pv.pg, v = this.view(pv, 0), V = [v[0] - pg.ox, v[1] - pg.oy, v[2] - pg.ox, v[3] - pg.oy], c = this.mm.getContext('2d'), W = 180, H = 130;
+      if (!viewOnly || !this.mmB) {
+        const u = pg.items.length ? I.union(pg.items) : V, b = [Math.min(u[0], V[0]) - 100, Math.min(u[1], V[1]) - 100, Math.max(u[2], V[2]) + 100, Math.max(u[3], V[3]) + 100];
+        const k = Math.min(W / (b[2] - b[0]), H / (b[3] - b[1])); this.mmB = { b, k, dx: (W - (b[2] - b[0]) * k) / 2, dy: (H - (b[3] - b[1]) * k) / 2 };
+        const o = this.mmC || (this.mmC = document.createElement('canvas')); o.width = W; o.height = H; const oc = o.getContext('2d'), m = this.mmB;
+        oc.fillStyle = '#fff'; oc.fillRect(0, 0, W, H); oc.setTransform(k, 0, 0, k, m.dx - b[0] * k, m.dy - b[1] * k);
+        for (const it of pg.items) {
+          if (it.k === 's') { const P = it.pts, n = P.length / 3, st = Math.max(1, Math.floor(n / 24)); oc.strokeStyle = it.tool === 'h' ? it.c + '88' : it.c; oc.lineWidth = Math.max(1 / k, it.s); oc.beginPath(); oc.moveTo(P[0], P[1]); for (let i = st; i < n; i += st) oc.lineTo(P[i * 3], P[i * 3 + 1]); oc.lineTo(P[n * 3 - 3], P[n * 3 - 2]); if (it.closed) oc.closePath(); oc.stroke(); }
+          else { const q = bb(it); oc.fillStyle = it.st ? it.bg : it.k === 'i' ? '#c9d3e3' : '#9aa3b2'; oc.fillRect(q[0], q[1], q[2] - q[0], q[3] - q[1]); }
+        }
+      }
+      const m = this.mmB, X = x => m.dx + (x - m.b[0]) * m.k, Y = y => m.dy + (y - m.b[1]) * m.k;
+      if (V[0] < m.b[0] || V[1] < m.b[1] || V[2] > m.b[2] || V[3] > m.b[3]) { if (viewOnly) return this.mmPaint(); }
+      c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.mmC, 0, 0); c.strokeStyle = '#1f5fd6'; c.fillStyle = 'rgba(31,95,214,.12)'; c.lineWidth = 1.5;
+      c.fillRect(X(V[0]), Y(V[1]), (V[2] - V[0]) * m.k, (V[3] - V[1]) * m.k); c.strokeRect(X(V[0]), Y(V[1]), (V[2] - V[0]) * m.k, (V[3] - V[1]) * m.k);
+    }
+    mmGo(e) {
+      const m = this.mmB; if (!m) return; const r = this.mm.getBoundingClientRect(), pg = this.pv[0].pg;
+      const x = m.b[0] + ((e.clientX - r.left) * 180 / r.width - m.dx) / m.k, y = m.b[1] + ((e.clientY - r.top) * 130 / r.height - m.dy) / m.k;
+      this.goTo(this.pv[0], x, y, true);
+    }
+    goTo(pv, x, y, center) {      // 항목 좌표 (x,y) 가 화면 왼쪽 위(또는 가운데)에 오도록 이동
+      const pg = pv.pg, sr = this.sc.getBoundingClientRect(), pr = pv.el.getBoundingClientRect();
+      const px = pr.left - sr.left + this.sc.scrollLeft + (x + (pg.ox || 0)) * this.z, py = pr.top - sr.top + this.sc.scrollTop + (y + (pg.oy || 0)) * this.z;
+      this.sc.scrollLeft = px - (center ? sr.width / 2 : 20); this.sc.scrollTop = py - (center ? sr.height / 2 : 20);
+    }
+    // ---------- 북마크 ----------
+    marks() { const out = []; this.pv.forEach((pv, i) => (pv.pg.marks || []).forEach(m => out.push({ ...m, pv, i }))); return out; }
+    addMark(name) { const pv = this.cur(); if (!pv) return; const v = this.view(pv, 0), pg = pv.pg; (pg.marks = pg.marks || []).push({ id: S.uid(), name, x: r2(v[0] - (pg.ox || 0)), y: r2(v[1] - (pg.oy || 0)), z: r2(this.zoom) }); S.savePage(pg); }
+    delMark(id) { for (const pv of this.pv) { const pg = pv.pg; if (pg.marks && pg.marks.some(m => m.id === id)) { pg.marks = pg.marks.filter(m => m.id !== id); S.savePage(pg); } } }
+    goMark(m) { if (m.z && Math.abs(m.z - this.zoom) > 0.01) { this.zoom = m.z; this.layout(); N.app.upd(); } const pg = m.pv.pg; this.goTo(m.pv, m.x + 20 / this.z, m.y + 20 / this.z); }
     rq(pv) { if (!pv.vis || pv.raf) return; pv.raf = requestAnimationFrame(() => { pv.raf = 0; this.render(pv); }); }
     view(pv, grow) {        // 화면에 보이는 영역(페이지 표시 좌표). grow 만큼 여유를 둠
       const sr = this.sc.getBoundingClientRect(), pr = pv.el.getBoundingClientRect(), z = this.z, pg = pv.pg;
@@ -205,14 +245,15 @@
       }
       this.clearSel();
       if (tool === 'eraser') { this.eraseBegin(a); this.eraseAt(a, x, y); return; }
-      const pen = N.ui.pens[tool === 'shape' ? 'pen' : tool];
-      a.type = 'draw'; a.shape = tool === 'shape'; a.live = tool === 'pen' || tool === 'fnt';
-      a.cur = { k: 's', id: S.uid(), tool: TOOLCODE[tool], c: pen.c, s: pen.s, pts: [x, y, this.press(e)] };
+      const line = tool === 'line', pk = line ? N.ui.lastPen : tool === 'shape' ? 'pen' : tool, pen = N.ui.pens[pk];
+      a.type = 'draw'; a.shape = tool === 'shape'; a.line = line; a.live = tool === 'pen' || tool === 'fnt';
+      a.cur = { k: 's', id: S.uid(), tool: line ? (pk === 'hl' ? 'h' : 'p') : TOOLCODE[tool], c: pen.c, s: pen.s, pts: [x, y, line ? 0.5 : this.press(e)], ...(line ? { poly: 1 } : {}) };
+      if (line) { I.stroke(this.attachOv(pv), a.cur); return; }
       a.ax = x; a.ay = y; this.holdArm(a);
       if (a.live) { const c = this.xf(pv, pv.ctx); I.style(c, a.cur); I.tail(c, a.cur); }
       else { I.stroke(this.attachOv(pv), a.cur); }
     }
-    holdArm(a) { clearTimeout(a.hold); a.hold = setTimeout(() => this.snap(a), 650); }
+    holdArm(a) { clearTimeout(a.hold); if (a.line) return; a.hold = setTimeout(() => this.snap(a), 650); }
     snap(a) {             // 펜을 멈추고 있으면 도형으로 보정
       if (this.act !== a || a.type !== 'draw' || a.cur.pts.length < 24) return;
       const r = I.recognize(a.cur); if (!r) return;
@@ -228,6 +269,11 @@
         if (this.btn(e)) { clearTimeout(a.hold); this.clearOv(); this.render(pv); this.eraseBegin(a); }   // 쓰는 중 펜 버튼 → 지우개
         else {
           const s = a.cur, P = s.pts, c = pv.ctx;
+          if (a.line) {     // 자: 시작점에서 지금 위치까지 곧은 선. 15도 단위에 가까우면 그 각도로 맞춤
+            let [x, y] = this.pt(e, r); const dx = x - P[0], dy = y - P[1], len = Math.hypot(dx, dy), st = Math.PI / 12, an = Math.atan2(dy, dx), sn = Math.round(an / st) * st;
+            if (Math.abs(an - sn) < 0.05) { x = P[0] + Math.cos(sn) * len; y = P[1] + Math.sin(sn) * len; }
+            s.pts = [P[0], P[1], 0.5, x, y, 0.5]; I.stroke(this.attachOv(pv), s); return;
+          }
           if (a.live) { this.xf(pv, c); I.style(c, s); }
           for (const ev of evs) {
             const [x, y] = this.pt(ev, r), n = P.length;
@@ -256,6 +302,7 @@
       if (a.type === 'draw') {
         let s = a.cur; for (let i = 0; i < s.pts.length; i++) s.pts[i] = r2(s.pts[i]);
         const c = this.xf(pv, pv.ctx);
+        if (a.line && (s.pts.length < 6 || Math.hypot(s.pts[3] - s.pts[0], s.pts[4] - s.pts[1]) < 2)) { this.clearOv(); return; }
         if (a.shape) { const g = I.recognize(s); if (g) s = g; }
         if (a.live) { I.style(c, s); I.tail(c, s); } else { this.clearOv(); I.stroke(c, s); }
         pv.pg.items.push(s); this.commit(pv, { add: [s] }); this.grow(pv, bb(s));
@@ -380,7 +427,7 @@
 
     // ---------- 실행취소 ----------
     commit(pv, u) { u.pid = pv.pg.id; u.rm = u.rm || []; this.undoS.push(u); if (this.undoS.length > 300) this.undoS.shift(); this.redoS = []; this.dirty(pv); N.app.upd(); }
-    dirty(pv) { S.savePage(pv.pg); clearTimeout(this.tt); this.tt = setTimeout(() => this.thumb(), 2500); }
+    dirty(pv) { this.mmDraw(); S.savePage(pv.pg); clearTimeout(this.tt); this.tt = setTimeout(() => this.thumb(), 2500); }
     swap(u, out, back) {
       const pv = this.pv.find(p => p.pg.id === u.pid); if (!pv) return; this.clearSel();
       const ids = new Set(out.map(i => i.id)); let items = pv.pg.items.filter(i => !ids.has(i.id));

@@ -6,12 +6,14 @@
   const DEF = {
     mode: 'write', tool: 'pen', lastPen: 'pen', eraser: 'stroke', finger: false,
     pens: { pen: { c: '#16181c', s: 2 }, fnt: { c: '#1f5fd6', s: 2.4 }, hl: { c: '#f6c400', s: 3 } }, text: { c: '#16181c', s: 24 },
-    tabs: [], panes: ['home', null], active: 0, split: false, ratio: 0.5, ex: {},
+    tabs: [], panes: ['home', null], active: 0, split: false, ratio: 0.5, ex: {}, minimap: true, theme: 'auto',
+    quick: [{ t: 'pen', c: '#16181c', s: 2 }, { t: 'pen', c: '#d62828', s: 2 }, { t: 'fnt', c: '#1f5fd6', s: 2.4 }, { t: 'hl', c: '#f6c400', s: 4.5 }],
   };
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('sjnote.ui') || '{}'); } catch (e) { }
   const ui = N.ui = { ...DEF, ...saved, pens: { ...DEF.pens, ...(saved.pens || {}) } };
   let st; N.saveUi = () => { clearTimeout(st); st = setTimeout(() => { try { localStorage.setItem('sjnote.ui', JSON.stringify(ui)); } catch (e) { } }, 300); };
   const layer = () => document.getElementById('layer');
+  N.theme = () => { const t = ui.theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }; N.theme();
   const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   const IC = {
     pen: svg('<path d="M4 20l4-1L19 8l-3-3L5 16z"/><path d="M14 7l3 3"/>'),
@@ -26,6 +28,9 @@
     plus: svg('<path d="M12 5v14M5 12h14"/>'),
     sticky: svg('<path d="M4 4h16v10l-6 6H4z"/><path d="M20 14h-6v6"/>'),
     more: svg('<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'),
+    line: svg('<path d="M4 19L20 5"/><path d="M4 19l3-.6M20 5l-3 .6"/>'),
+    mark: svg('<path d="M7 4h10v16l-5-4-5 4z"/>'),
+    theme: svg('<path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/>'),
     split: svg('<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M12 4.5v15"/>'),
     home: svg('<path d="M3 6.5A1.5 1.5 0 014.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0121 8.7v9.8a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 18.5z"/>'),
   };
@@ -109,6 +114,7 @@
         const t = e.target.closest('[data-tab]'); if (t) return A.show(t.dataset.tab);
         if (e.target.closest('#split')) A.toggleSplit();
         const sb = e.target.closest('#syncb'); if (sb) A.syncMenu(sb);
+        const th = e.target.closest('#themeb'); if (th) N.menu(th, [{ head: '화면 밝기 (종이는 항상 흰색)' }, ...[['auto', '기기 설정 따름'], ['light', '밝게'], ['dark', '어둡게']].map(([k, n]) => ({ label: n, checked: (ui.theme || 'auto') === k, fn: () => { ui.theme = k; N.theme(); N.saveUi(); } }))]);
       });
       addEventListener('keydown', e => {
         const t = e.target; if (t.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
@@ -116,6 +122,10 @@
         if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? ed.redo() : ed.undo(); }
         else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); ed.redo(); }
         else if ((k === 'delete' || k === 'backspace') && ed.sel) { e.preventDefault(); ed.selDelete(); }
+      });
+      addEventListener('paste', e => {            // 복사한 이미지를 바로 붙여넣기
+        const t = e.target; if (t.isContentEditable || /INPUT|TEXTAREA/.test(t.tagName)) return; const E = A.ed(); if (!E) return;
+        const f = [...(e.clipboardData ? e.clipboardData.files : [])].find(x => /^image\//.test(x.type)); if (f) { e.preventDefault(); E.insertImage(f); } else if (N.clip && N.clip.length) E.paste();
       });
       document.addEventListener('contextmenu', e => { if (!e.target.closest('input,.tx')) e.preventDefault(); });
       await A.refresh();
@@ -148,7 +158,7 @@
       const side = t => { const i = ui.panes.indexOf(t); return ui.split && i >= 0 ? `<i class="side">${i ? '우' : '좌'}</i>` : ''; };
       A.tabsEl.innerHTML = `<button class="tab home${cls('home')}" data-tab="home">${IC.home}<span class="nm">내 노트</span>${side('home')}</button>` +
         ui.tabs.map(id => { const n = S.get(id); return `<div class="tab${cls(id)}" data-tab="${id}" role="button" tabindex="0"><span class="nm"></span>${side(id)}<button class="x" data-close="${id}" aria-label="탭 닫기">×</button></div>`; }).join('') +
-        `<span class="sp"></span>${A.syncBtn()}<button id="split" class="tbtn" aria-pressed="${ui.split}" title="화면을 좌우로 나눠 노트 두 개를 함께 봅니다">${IC.split}<span>좌우 분할</span></button>`;
+        `<span class="sp"></span>${A.syncBtn()}<button id="themeb" class="tbtn" title="화면 밝기(밝게·어둡게)" aria-label="화면 밝기">${IC.theme}</button><button id="split" class="tbtn" aria-pressed="${ui.split}" title="화면을 좌우로 나눠 노트 두 개를 함께 봅니다">${IC.split}<span>좌우 분할</span></button>`;
       A.tabsEl.querySelectorAll('div.tab').forEach(d => { d.firstChild.textContent = S.get(d.dataset.tab).name; });
     },
     syncBtn() {
@@ -231,26 +241,41 @@
     },
     setMode(m) { ui.mode = m; A.editors.forEach(e => e.setMode()); N.saveUi(); A.upd(); },
     buildToolbar() {
-      const tools = [['pen', '펜'], ['fnt', '만년필'], ['hl', '형광펜'], ['eraser', '지우개'], ['lasso', '올가미'], ['shape', '도형']];
+      const tools = [['pen', '펜'], ['fnt', '만년필'], ['hl', '형광펜'], ['eraser', '지우개'], ['lasso', '올가미'], ['shape', '도형'], ['line', '직선']];
       A.tb.innerHTML = `
         <div class="seg" role="group" aria-label="입력 방식"><button data-mode="write">필기</button><button data-mode="text">타자</button></div>
         <div class="grp" id="g-tools">${tools.map(([k, n]) => `<button class="tbtn" data-tool="${k}" title="${n}">${IC[k]}<span>${n}</span></button>`).join('')}</div>
+        <div class="grp" id="g-quick" aria-label="즐겨 쓰는 펜"></div>
         <div class="grp" id="g-colors">${PALETTE.map(c => `<button class="dotb" data-color="${c}" aria-label="색 ${c}"><i style="background:${c}"></i></button>`).join('')}
           <label class="dotb cust" title="다른 색 고르기"><input type="color" id="tb-color" aria-label="다른 색"><i></i></label></div>
         <div class="grp" id="g-sizes"></div>
         <div class="grp"><button class="tbtn" id="b-undo" title="실행취소" aria-label="실행취소">${IC.undo}</button><button class="tbtn" id="b-redo" title="다시실행" aria-label="다시실행">${IC.redo}</button></div>
-        <div class="grp"><button class="tbtn" id="b-paper" title="속지 바꾸기">${IC.paper}<span>속지</span></button><button class="tbtn" id="b-add" title="지금 페이지 뒤에 새 페이지">${IC.plus}<span>페이지</span></button><button class="tbtn" id="b-sticky" title="포스트잇 붙이기">${IC.sticky}<span>포스트잇</span></button><span id="pageind" class="ind"></span></div>
+        <div class="grp"><button class="tbtn" id="b-paper" title="속지 바꾸기">${IC.paper}<span>속지</span></button><button class="tbtn" id="b-add" title="지금 페이지 뒤에 새 페이지">${IC.plus}<span>페이지</span></button><button class="tbtn" id="b-sticky" title="포스트잇 붙이기">${IC.sticky}<span>포스트잇</span></button><button class="tbtn" id="b-mark" title="북마크: 저장해 둔 위치로 바로 이동">${IC.mark}<span>북마크</span></button><span id="pageind" class="ind"></span></div>
         <div class="grp"><button class="tbtn" id="b-zo" aria-label="축소">−</button><button class="tbtn ind" id="b-z" title="화면 너비에 맞춤">100%</button><button class="tbtn" id="b-zi" aria-label="확대">+</button></div>
         <button class="tbtn" id="b-more" title="더 보기" aria-label="더 보기">${IC.more}</button>`;
       const q = s => A.tb.querySelector(s), ed = () => A.ed();
       A.tb.addEventListener('click', e => {
         const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
         if (d.mode) return A.setMode(d.mode);
+        if (d.quick != null) { const p = ui.quick[+d.quick]; if (!p) return; ui.pens[p.t] = { c: p.c, s: p.s }; if (ui.mode !== 'write') A.setMode('write'); return A.setTool(p.t); }
+        if (b.id === 'q-add') { const k = ui.lastPen, p = ui.pens[k]; if (ui.quick.length >= 4) ui.quick.shift(); ui.quick.push({ t: k, c: p.c, s: p.s }); N.saveUi(); N.toast('지금 펜을 즐겨 쓰는 펜에 넣었습니다. 길게 누르면 뺄 수 있습니다.'); return A.upd(); }
         if (d.tool) return A.setTool(d.tool);
         if (d.color) return A.setColor(d.color);
         if (d.size) { A.penCfg().s = +d.size; if (ui.tool === 'eraser' || ui.tool === 'lasso') A.setTool(ui.lastPen); N.saveUi(); return A.upd(); }
       });
       q('#tb-color').oninput = e => A.setColor(e.target.value);
+      const qrm = e => { const b = e.target.closest('[data-quick]'); if (!b) return; e.preventDefault(); const i = +b.dataset.quick; N.menu(b, [{ label: '즐겨 쓰는 펜에서 빼기', danger: true, fn: () => { ui.quick.splice(i, 1); N.saveUi(); A.upd(); } }]); };
+      q('#g-quick').addEventListener('contextmenu', qrm);
+      let qt; q('#g-quick').addEventListener('pointerdown', e => { clearTimeout(qt); if (e.pointerType !== 'mouse') qt = setTimeout(() => qrm(e), 600); }); ['pointerup', 'pointerleave', 'pointercancel'].forEach(n => q('#g-quick').addEventListener(n, () => clearTimeout(qt)));
+      q('#b-mark').onclick = async e => {
+        const E = ed(); if (!E) return; const ms = E.marks(), at = e.currentTarget;
+        N.menu(at, [
+          ...(ms.length ? [{ head: '이동' }, ...ms.map(m => ({ label: m.name + (E.board ? '' : ` (${m.i + 1}쪽)`), fn: () => E.goMark(m) }))] : [{ head: '저장한 위치가 없습니다' }]),
+          { head: '관리' },
+          { label: '지금 보는 위치를 북마크', fn: async () => { const name = await N.dlg.prompt('북마크 이름', `위치 ${ms.length + 1}`, '저장'); if (name) { E.addMark(name); N.toast('북마크를 저장했습니다.'); } } },
+          ...(ms.length ? [{ label: '북마크 지우기…', fn: () => N.menu(at, [{ head: '지울 북마크' }, ...ms.map(m => ({ label: m.name, danger: true, fn: () => E.delMark(m.id) }))]) }] : []),
+        ]);
+      };
       q('#b-undo').onclick = () => ed() && ed().undo(); q('#b-redo').onclick = () => ed() && ed().redo();
       q('#b-sticky').onclick = () => ed() && ed().newSticky();
       q('#b-add').onclick = () => ed() && ed().addPage(ed().curIdx() + 1);
@@ -264,6 +289,7 @@
         const E = ed(); if (!E) return; const i = E.curIdx();
         N.menu(e.currentTarget, [
           { label: '손가락으로 쓰기', checked: ui.finger, fn: () => { ui.finger = !ui.finger; N.saveUi(); N.toast(ui.finger ? '손가락으로도 씁니다. 화면 이동은 두 손가락으로 하세요.' : '펜으로만 씁니다. 손가락은 화면 이동·확대에 씁니다.'); } },
+          { label: '미니맵 보기', checked: ui.minimap !== false, disabled: !E.board, fn: () => { ui.minimap = ui.minimap === false; N.saveUi(); A.editors.forEach(x => x.mmPaint()); } },
           { label: '이미지 넣기', fn: () => A.pickFile('image/*', f => E.insertImage(f)) },
           { label: 'PDF를 이 위에 올리기', fn: () => A.pickFile('application/pdf', f => N.pdf.toBoard(E, f)) },
           { label: '붙여넣기', disabled: !(N.clip && N.clip.length), fn: () => E.paste() },
@@ -291,6 +317,7 @@
       tb.querySelectorAll('[data-tool]').forEach(b => { b.setAttribute('aria-pressed', !text && b.dataset.tool === ui.tool); if (b.dataset.tool === 'eraser') b.lastChild.textContent = ui.eraser === 'part' ? '부분 지우개' : '획 지우개'; });
       let hit = false; tb.querySelectorAll('[data-color]').forEach(b => { const on = b.dataset.color === cfg.c; hit = hit || on; b.setAttribute('aria-pressed', on); });
       const cu = tb.querySelector('.cust'); cu.classList.toggle('on', !hit); cu.lastChild.style.background = hit ? '' : cfg.c; if (!hit) tb.querySelector('#tb-color').value = cfg.c;
+      tb.querySelector('#g-quick').innerHTML = (ui.quick || []).map((p, i) => `<button class="dotb qp" data-quick="${i}" aria-pressed="${!text && ui.tool === p.t && ui.pens[p.t].c === p.c && ui.pens[p.t].s === p.s}" title="즐겨 쓰는 펜 ${i + 1}: ${{ pen: '펜', fnt: '만년필', hl: '형광펜' }[p.t]}" aria-label="즐겨 쓰는 펜 ${i + 1}"><i class="q-${p.t}" style="background:${p.c}"></i></button>`).join('') + `<button class="dotb" id="q-add" title="지금 펜을 즐겨 쓰는 펜에 넣기" aria-label="즐겨 쓰는 펜에 넣기">＋</button>`;
       tb.querySelector('#g-sizes').innerHTML = SIZES[key].map((s, i) => `<button class="dotb sz" data-size="${s}" aria-pressed="${s === cfg.s}" aria-label="굵기 ${i + 1}단계">${text ? `<b style="font-size:${11 + i * 3}px">가</b>` : `<i style="width:${5 + i * 4}px;height:${5 + i * 4}px"></i>`}</button>`).join('');
       tb.querySelector('#b-undo').disabled = !E.undoS.length; tb.querySelector('#b-redo').disabled = !E.redoS.length;
       tb.querySelector('#b-add').hidden = tb.querySelector('#pageind').hidden = E.board;
