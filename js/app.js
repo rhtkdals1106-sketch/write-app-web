@@ -298,6 +298,7 @@
         N.menu(e.currentTarget, [
           ...(N.penDiag ? [{ head: '펜 신호: ' + N.penDiag }] : []),
           { label: '손가락으로 쓰기', checked: ui.finger, fn: () => { ui.finger = !ui.finger; N.saveUi(); N.toast(ui.finger ? '손가락으로도 씁니다. 화면 이동은 두 손가락으로 하세요.' : '펜으로만 씁니다. 손가락은 화면 이동·확대에 씁니다.'); } },
+          { label: '쪽 미리보기 보기', checked: ui.strip !== false, disabled: !(E.node && E.node.pdf), fn: () => { ui.strip = ui.strip === false; N.saveUi(); A.editors.forEach(x => { x.buildStrip(); x.layout(); }); } },
           { label: '이미지 넣기', fn: () => A.pickFile('image/*', f => E.insertImage(f)) },
           { label: 'PDF를 이 위에 올리기', fn: () => A.pickFile('application/pdf', f => N.pdf.toBoard(E, f)) },
           { label: '붙여넣기', disabled: !(N.clip && N.clip.length), fn: () => E.paste() },

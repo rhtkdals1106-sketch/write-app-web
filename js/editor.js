@@ -26,7 +26,7 @@
     constructor(noteId) {
       this.id = noteId; this.zoom = 1; this.z = 1; this.pv = []; this.pages = []; this.undoS = []; this.redoS = [];
       this.sel = null; this.act = null; this.touches = new Map();
-      this.el = el('div', 'editor'); this.sc = el('div', 'scroller', this.el); this.stack = el('div', 'stack', this.sc);
+      this.el = el('div', 'editor'); this.strip = el('div', 'pstrip', this.el); this.strip.hidden = true; this.sc = el('div', 'scroller', this.el); this.stack = el('div', 'stack', this.sc);
       this.ov = el('canvas', 'ov'); this.octx = this.ov.getContext('2d');
       this.selbar = this.mkSelbar();
       this.io = new IntersectionObserver(es => { for (const e of es) { const pv = e.target._pv; if (!pv) continue; pv.vis = e.isIntersecting; if (pv.vis) this.render(pv); else if (pv.cv.width) { pv.cv.width = pv.cv.height = 0; } } }, { root: this.sc, rootMargin: '60% 0px' });
@@ -54,7 +54,36 @@
       });
       this.board = !!(this.pages[0] && this.pages[0].board); this.el.classList.toggle('isboard', this.board);
       if (!this.board) { const add = el('button', 'addpage', this.stack, '+ 페이지 추가'); add.onclick = () => this.addPage(this.pages.length); }
+      this.buildStrip();
       this.layout();
+    }
+    // ---------- PDF 노트의 왼쪽 쪽 미리보기 ----------
+    buildStrip() {
+      const on = !this.board && !!(this.node && this.node.pdf) && N.ui.strip !== false;
+      if (this.sio) this.sio.disconnect(); this.strip.textContent = ''; this.strip.hidden = !on; this.sitems = []; this.scur = -1;
+      if (!on) return;
+      this.sio = new IntersectionObserver(es => { for (const e of es) { const b = e.target; b._vis = e.isIntersecting; if (b._vis && !b._done) this.stripDraw(b._i); } }, { root: this.strip, rootMargin: '300px 0px' });
+      this.pv.forEach((pv, i) => {
+        const b = el('button', 'ps', this.strip), cv = el('canvas', '', b); b._i = i; b.title = `${i + 1}쪽으로 이동`;
+        cv.style.aspectRatio = `${pv.pg.w} / ${pv.pg.h}`; el('span', '', b, String(i + 1));
+        b.onclick = () => { this.pv[i].el.scrollIntoView({ block: 'start' }); };
+        this.sitems.push(b); this.sio.observe(b);
+      });
+      this.stripCur();
+    }
+    stripDraw(i) {          // 한 번에 하나씩 차례로 그림(배경 PDF + 필기)
+      const b = this.sitems[i], pv = this.pv[i]; if (!b || !pv) return; b._done = true;
+      this.stq = (this.stq || Promise.resolve()).then(async () => {
+        if (this.sitems[i] !== b || !b.isConnected) return;
+        const cv = b.firstChild, W = 96 * Math.min(2, window.devicePixelRatio || 1), pg = pv.pg, k = W / pg.w, tmp = document.createElement('canvas');
+        tmp.width = Math.round(W); tmp.height = Math.round(W * pg.h / pg.w); const c = tmp.getContext('2d'); c.setTransform(k, 0, 0, k, 0, 0);
+        try { await this.drawFull(c, pg, W); cv.width = tmp.width; cv.height = tmp.height; cv.getContext('2d').drawImage(tmp, 0, 0); } catch (e) { b._done = false; }
+      });
+    }
+    stripStale(pv) { const i = this.pv.indexOf(pv), b = this.sitems && this.sitems[i]; if (!b) return; clearTimeout(b._t); b._t = setTimeout(() => { b._done = false; if (b._vis) this.stripDraw(i); }, 1500); }
+    stripCur() {
+      if (!this.sitems || !this.sitems.length || this.strip.hidden) return; const i = this.curIdx(); if (i === this.scur) return;
+      const o = this.sitems[this.scur], n = this.sitems[i]; if (o) o.classList.remove('on'); if (n) { n.classList.add('on'); n.scrollIntoView({ block: 'nearest' }); } this.scur = i;
     }
     layout() {
       const cw = this.sc.clientWidth; if (!cw) return;
@@ -64,7 +93,7 @@
       for (const pv of this.pv) { const g = pv.pg, st = pv.el.style; st.width = g.w * this.z + 'px'; st.height = g.h * this.z + 'px'; st.setProperty('--ox', g.ox || 0); st.setProperty('--oy', g.oy || 0); }
       if (this.board && !this.homed && this.pv.length) this.home();
       if (this.laid && Math.abs(oz - this.z) > 1e-6) { this.sc.scrollLeft = ax * this.z; this.sc.scrollTop = ay * this.z; }
-      this.laid = true;
+      this.laid = true; this.stripCur();
       clearTimeout(this.rt); this.rt = setTimeout(() => { for (const pv of this.pv) if (pv.vis) this.render(pv); }, 140);
     }
     home() {               // 화이트보드: 쓴 내용이 있으면 그 왼쪽 위, 없으면 기준점으로 이동
@@ -132,7 +161,7 @@
     onScroll() {
       if (this.srq) return;
       this.srq = requestAnimationFrame(() => {
-        this.srq = 0;
+        this.srq = 0; this.stripCur();
         for (const pv of this.pv) { if (!pv.vis || !pv.R) continue; const v = this.view(pv, 0), R = pv.R; if (v[2] > v[0] && v[3] > v[1] && (v[0] < R[0] - .5 || v[1] < R[1] - .5 || v[2] > R[2] + .5 || v[3] > R[3] + .5)) this.render(pv); }
       });
     }
@@ -430,7 +459,7 @@
 
     // ---------- 실행취소 ----------
     commit(pv, u) { u.pid = pv.pg.id; u.rm = u.rm || []; this.undoS.push(u); if (this.undoS.length > 300) this.undoS.shift(); this.redoS = []; this.dirty(pv); N.app.upd(); }
-    dirty(pv) { S.savePage(pv.pg); clearTimeout(this.tt); this.tt = setTimeout(() => this.thumb(), 2500); }
+    dirty(pv) { this.stripStale(pv); S.savePage(pv.pg); clearTimeout(this.tt); this.tt = setTimeout(() => this.thumb(), 2500); }
     swap(u, out, back) {
       const pv = this.pv.find(p => p.pg.id === u.pid); if (!pv) return; this.clearSel();
       const ids = new Set(out.map(i => i.id)); let items = pv.pg.items.filter(i => !ids.has(i.id));
