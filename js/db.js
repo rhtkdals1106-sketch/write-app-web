@@ -41,6 +41,7 @@ window.N = window.N || {};
     put: (s, v) => tx(s, 'readwrite', o => { if (o) return o.put(v); mem[s].set(v.id, v); }),
     del: (s, id) => tx(s, 'readwrite', o => { if (o) return o.delete(id); mem[s].delete(id); }),
     all: s => tx(s, 'readonly', o => o ? o.getAll() : null).then(v => useMem ? [...mem[s].values()] : v),
+    keys: s => tx(s, 'readonly', o => o ? o.getAllKeys() : null).then(v => useMem ? [...mem[s].keys()] : v),
     byNote: id => tx('pages', 'readonly', o => o ? o.index('note').getAll(id) : null)
       .then(v => useMem ? [...mem.pages.values()].filter(p => p.note === id) : v),
   };

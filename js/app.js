@@ -95,11 +95,19 @@
       A.dragDivider(); A.buildToolbar();
       A.ex = new N.Explorer();
       ui.tabs = ui.tabs.filter(id => S.get(id) && !S.get(id).del);
+      S.on(w => {
+        if (w === 'sync') return A.renderTabs();
+        if (w && w.remote) {
+          for (const e of A.editors.values()) if (w.remote.has(e.id) || w.blob) e.remoteUpdate();
+          (async () => { let n = 0; for (const id of w.remote) { const nd = S.get(id); if (!nd || nd.del || nd.t !== 'n' || A.editors.has(id) || n++ > 8) continue; try { await (await new N.Editor(id).load()).thumb(); } catch (e) { } } })();
+        }
+      });
       S.on(w => { if (w !== 'tree') return; const dead = ui.tabs.filter(id => !S.get(id) || S.get(id).del); dead.forEach(id => A.close(id, true)); A.renderTabs(); });
       A.tabsEl.addEventListener('click', e => {
         const x = e.target.closest('[data-close]'); if (x) return A.close(x.dataset.close);
         const t = e.target.closest('[data-tab]'); if (t) return A.show(t.dataset.tab);
         if (e.target.closest('#split')) A.toggleSplit();
+        const sb = e.target.closest('#syncb'); if (sb) A.syncMenu(sb);
       });
       addEventListener('keydown', e => {
         const t = e.target; if (t.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
@@ -110,6 +118,7 @@
       });
       document.addEventListener('contextmenu', e => { if (!e.target.closest('input,.tx')) e.preventDefault(); });
       await A.refresh();
+      await N.sync.init();
       const dl = /^#n-(\w+)$/.exec(location.hash); if (dl && S.get(dl[1]) && !S.get(dl[1]).del) await A.open(dl[1]);   // 노트별 고정 링크
       if (!N.db.persistent) N.toast('이 브라우저에서는 저장소를 쓸 수 없어 노트가 저장되지 않습니다.');
     },
@@ -138,8 +147,27 @@
       const side = t => { const i = ui.panes.indexOf(t); return ui.split && i >= 0 ? `<i class="side">${i ? '우' : '좌'}</i>` : ''; };
       A.tabsEl.innerHTML = `<button class="tab home${cls('home')}" data-tab="home">${IC.home}<span class="nm">내 노트</span>${side('home')}</button>` +
         ui.tabs.map(id => { const n = S.get(id); return `<div class="tab${cls(id)}" data-tab="${id}" role="button" tabindex="0"><span class="nm"></span>${side(id)}<button class="x" data-close="${id}" aria-label="탭 닫기">×</button></div>`; }).join('') +
-        `<span class="sp"></span><button id="split" class="tbtn" aria-pressed="${ui.split}" title="화면을 좌우로 나눠 노트 두 개를 함께 봅니다">${IC.split}<span>좌우 분할</span></button>`;
+        `<span class="sp"></span>${A.syncBtn()}<button id="split" class="tbtn" aria-pressed="${ui.split}" title="화면을 좌우로 나눠 노트 두 개를 함께 봅니다">${IC.split}<span>좌우 분할</span></button>`;
       A.tabsEl.querySelectorAll('div.tab').forEach(d => { d.firstChild.textContent = S.get(d.dataset.tab).name; });
+    },
+    syncBtn() {
+      const Y = N.sync, t = new Date(Y.last), hm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+      const txt = { off: '동기화 꺼짐', idle: Y.last ? `동기화됨 ${hm}` : '동기화 켜짐', busy: '동기화 중…', auth: '다시 연결 필요', error: '동기화 오류', offline: '오프라인' }[Y.state];
+      return `<button id="syncb" class="tbtn st-${Y.state}" title="${(Y.msg || '드라이브 동기화').replace(/"/g, '')}">${svg('<path d="M7 18a4.5 4.5 0 01-.6-8.96A6 6 0 0118 10.5a3.8 3.8 0 01.2 7.5z"/>')}<span>${txt}</span></button>`;
+    },
+    syncMenu(at) {
+      const Y = N.sync, P = Y.providers, items = [];
+      if (Y.prov) {
+        items.push({ head: P[Y.prov].label + ' 연결됨' + (S.dirty.size ? ` · 올릴 것 ${S.dirty.size}개` : '') });
+        if (Y.state === 'auth') items.push({ label: '다시 연결하기', fn: () => Y.renew() });
+        items.push({ label: '지금 동기화', disabled: Y.state === 'auth', fn: () => Y.run(true) });
+        if (Y.state === 'error') items.push({ head: '오류: ' + Y.msg.slice(0, 60) });
+        items.push({ label: '연결 끊기', danger: true, fn: async () => { if (await N.dlg.confirm('동기화 연결 끊기', '이 기기의 노트와 드라이브의 노트는 그대로 남고, 자동으로 맞추는 것만 멈춥니다.', '끊기')) Y.disconnect(); } });
+      } else {
+        items.push({ head: '어디에 맞춰 둘까요?' });
+        for (const k of Object.keys(P)) items.push({ label: P[k].label + '에 연결', fn: () => Y.connect(k) });
+      }
+      N.menu(at, items);
     },
     async open(id) {
       if (!ui.tabs.includes(id)) ui.tabs.push(id);

@@ -481,6 +481,13 @@
       pv.pg.items.unshift(it); this.commit(pv, { rm: [], add: [it], at: [0] }); N.app.setTool('lasso'); this.render(pv); this.select(pv, new Set([it.id]));
     }
 
+    async remoteUpdate() {  // 다른 기기에서 바뀐 내용 반영
+      if (this.act) { clearTimeout(this.ru); this.ru = setTimeout(() => this.remoteUpdate(), 600); return; }
+      const pages = await S.pages(this.id);
+      if (pages.length !== this.pages.length || pages.some((p, i) => p !== this.pages[i])) { const x = this.sc.scrollLeft, y = this.sc.scrollTop; this.pages = pages; this.build(); this.sc.scrollLeft = x; this.sc.scrollTop = y; }
+      else { this.layout(); for (const pv of this.pv) if (pv.vis) this.render(pv); }
+      this.dirtyThumb(); N.app.upd();
+    }
     // ---------- 미리보기·내보내기용 전체 그리기 ----------
     async drawFull(c, pg, pxW, box) {      // c 는 이미 항목 좌표계로 맞춰져 있어야 함
       box ? I.paper(c, pg, box[0], box[1], box[2], box[3]) : I.paper(c, pg, 0, 0, pg.w, pg.h);

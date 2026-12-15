@@ -173,3 +173,10 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .nform{display:flex;flex-direction:column;gap:12px}
 .nform .seg{align-self:flex-start;margin:0}
 .nform p{font-size:13px}
+#syncb{margin-bottom:4px;flex:none;color:var(--mute)}
+#syncb.st-idle{color:var(--ink)}
+#syncb.st-auth,#syncb.st-error{color:var(--danger)}
+#syncb.st-busy svg{animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{to{opacity:.3}}
+@media (prefers-reduced-motion:reduce){#syncb.st-busy svg{animation:none}}
+@media (max-width:720px){#syncb span{display:none}}
