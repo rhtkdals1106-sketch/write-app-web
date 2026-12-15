@@ -19,7 +19,10 @@
   }
   const ent = k => { let e = cache.get(k); if (!e) { e = { lo: null, hi: null, w: 0, t: now() }; cache.set(k, e); } return e; };
   let curHi = null;        // 지금 그리는 선명한 그림(빠른 그림 요청이 오면 멈추고 양보)
+  const NP = () => N.native && N.native.pdf;     // 안드로이드 앱이면 자체 엔진(빠름), 실패하면 아래 pdf.js 로
+  const bad = new Set();
   async function draw(bg, pxW, hi) {
+    if (NP() && !bad.has(bg.blob)) { try { return await NP().page(bg.blob, bg.n, pxW); } catch (e) { if (e.missing) throw e; console.warn(e); bad.add(bg.blob); } }     // 없는 쪽(404)은 그냥 실패, 그 밖의 오류면 이 문서는 pdf.js 로
     const d = await doc(bg.blob), pg = await d.getPage(bg.n), v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: pxW / v0.width });
     const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
     const task = pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }); if (hi) curHi = task;
@@ -57,7 +60,7 @@
     if (!e.lo && !e.hi) {
       let bm = null;
       try { const rec = await N.db.get('kv', 'pp:' + k); if (rec && rec.v) bm = await createImageBitmap(rec.v); } catch (err) { }
-      if (!bm) { bm = await draw(j.bg, LO); bm.toBlob(b => { if (b) N.db.put('kv', { id: 'pp:' + k, v: b }); }, 'image/jpeg', 0.8); }
+      if (!bm) { bm = await draw(j.bg, LO); const sv = b => { if (b) N.db.put('kv', { id: 'pp:' + k, v: b }); }; if (bm.toBlob) bm.toBlob(sv, 'image/jpeg', 0.8); else if (bm._b) sv(bm._b); }
       e.lo = bm; if (j.stage === 1) e.t = now(); trim();
     }
     if (j.stage === 1) for (const n of [j.bg.n + 1, j.bg.n + 2, j.bg.n - 1, j.bg.n + 3, j.bg.n + 4]) { if (n < 1) continue; const nb = { blob: j.bg.blob, n }, ne = cache.get(key(nb)); if (!(ne && (ne.lo || ne.hi || ne.failed))) want(nb, 3, LO); }
@@ -78,9 +81,13 @@
       if (pxW <= LO * 1.25) { if (!e.lo) await work({ bg, stage: 3, pxW: LO }); return e.lo || e.hi; }
       const cv = await draw(bg, pxW); e.hi = cv; e.w = cv.width; e.t = now(); trim(); return cv;
     },
-    async sizes(blobId) { const d = await doc(blobId); return Promise.all(Array.from({ length: d.numPages }, (_, i) => d.getPage(i + 1).then(p => { const v = p.getViewport({ scale: 1 }); return [v.width, v.height]; }))); },
+    async sizes(blobId) {
+      if (NP() && !bad.has(blobId)) { try { return await NP().sizes(blobId); } catch (e) { console.warn(e); bad.add(blobId); } }
+      const d = await doc(blobId); return Promise.all(Array.from({ length: d.numPages }, (_, i) => d.getPage(i + 1).then(p => { const v = p.getViewport({ scale: 1 }); return [v.width, v.height]; }))); },
     async store(file) {      // 기기에 저장하면서 동시에 해석 시작
-      const id = S.uid(), buf = await file.arrayBuffer();
+      const id = S.uid();
+      if (NP()) { try { await Promise.all([S.putBlob(file, 'application/pdf', id), NP().push(id, file)]); return id; } catch (e) { console.warn(e); bad.add(id); await S.putBlob(file, 'application/pdf', id); return id; } }
+      const buf = await file.arrayBuffer();
       docs.set(id, lib().then(L => L.getDocument({ data: buf, cMapUrl: 'vendor/cmaps/', cMapPacked: true }).promise).catch(e => { docs.delete(id); throw e; }));
       const saved = S.putBlob(file, 'application/pdf', id); await Promise.all([docs.get(id), saved]); return id;
     },
