@@ -167,8 +167,34 @@
         }
         if (document.activeElement !== d && d.innerText !== it.text) d.textContent = it.text;
         this.applyTx(d, it);
+        if (it.st) this.stickyBar(pv, it);
       }
       for (const [id, d] of pv.txEls) if (!seen.has(id)) { d.remove(); pv.txEls.delete(id); }
+      if (pv.stEls) for (const [id, h] of pv.stEls) if (!seen.has(id)) { h.remove(); pv.stEls.delete(id); }
+    }
+    // 포스트잇 윗부분의 손잡이: 끌면 옮기고, × 를 누르면 지운다(필기·타자 어느 상태에서나)
+    stickyBar(pv, it) {
+      const M = pv.stEls || (pv.stEls = new Map()); let h = M.get(it.id);
+      if (!h) {
+        h = el('div', 'sth', pv.tx); M.set(it.id, h); h.title = '끌어서 옮기기';
+        el('span', 'grip', h, '⋮⋮'); const x = el('button', 'stx', h, '×'); x.title = '포스트잇 지우기'; x.setAttribute('aria-label', '포스트잇 지우기');
+        const id = it.id;
+        x.addEventListener('pointerdown', e => e.stopPropagation());
+        x.onclick = () => { const i = pv.pg.items.findIndex(q => q.id === id); if (i < 0) return; const cur = pv.pg.items[i]; pv.pg.items.splice(i, 1); this.clearSel(); this.commit(pv, { rm: [[i, cur]], add: [] }); this.render(pv); N.toast('포스트잇을 지웠습니다. 실행취소로 되살릴 수 있습니다.'); };
+        h.addEventListener('pointerdown', e => {
+          const i = pv.pg.items.findIndex(q => q.id === id); if (i < 0) return; e.preventDefault(); N.app.focus(this);
+          const cur = pv.pg.items[i], old = { ...cur }, sx = e.clientX, sy = e.clientY; let moved = false;
+          try { h.setPointerCapture(e.pointerId); } catch (_) { }
+          this.clearSel(); h.classList.add('drag');
+          const mv = ev => { if (ev.pointerId !== e.pointerId) return; moved = true; cur.x = r2(old.x + (ev.clientX - sx) / this.z); cur.y = r2(old.y + (ev.clientY - sy) / this.z); const d = pv.txEls.get(id); if (d) this.applyTx(d, cur); this.stickyBar(pv, cur); };
+          const up = ev => {
+            if (ev.pointerId !== e.pointerId) return; h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up); h.classList.remove('drag');
+            if (!moved) return; BB.delete(cur); this.commit(pv, { rm: [[i, old]], add: [cur] }); this.grow(pv, bb(cur));
+          };
+          h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+        });
+      }
+      const st = h.style; st.setProperty('--x', it.x); st.setProperty('--y', it.y); st.setProperty('--w', it.w); st.setProperty('--bg', it.bg);
     }
     item(pv, id) { return pv.pg.items.find(x => x.id === id); }
     measure(d, it) { if (d.offsetWidth) { it.bw = d.offsetWidth / this.z; it.bh = d.offsetHeight / this.z; } }
@@ -191,7 +217,7 @@
     btn(e) { return !!(N.penBtn || (e.buttons & 34) || e.button === 2 || e.button === 5); }
 
     down(e) {
-      if (e.target.closest('.tx,.addpage,.selbar')) { N.app.focus(this); return; }
+      if (e.target.closest('.tx,.sth,.addpage,.selbar')) { N.app.focus(this); return; }
       N.app.focus(this);
       if (e.pointerType === 'touch' && !(N.ui.finger && N.ui.mode === 'write')) return this.tDown(e);
       if (e.pointerType === 'mouse' && e.button === 1) return;
